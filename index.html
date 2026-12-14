@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CFW Fulfilment เช็คอินตามกะ</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;700&family=Inter:wght@400;500;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0c0c0c);--ink:light-dark(#0c0c0c,#f2f2f2);--mute:light-dark(#5d5d5d,#a3a3a3);--line:light-dark(#e2e2e2,#2a2a2a);--soft:light-dark(#f4f4f4,#171717);--mint:light-dark(#b8f5d0,#123d27);--mintInk:light-dark(#0c0c0c,#b8f5d0);--red:light-dark(#c62828,#ff7a7a);--redBg:light-dark(#fde7e7,#3a1616);--amber:light-dark(#8a5a00,#ffcf70);--amberBg:light-dark(#fff2d6,#3a2c0c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,"IBM Plex Sans Thai",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,.num{font-family:"Space Grotesk","IBM Plex Sans Thai",sans-serif;line-height:1.1;margin:0}
+.scroll{overflow-x:auto}
+button,input,select,textarea{font:inherit;font-size:16px;color:inherit}
+button{cursor:pointer;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--bg);padding:0 16px}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,a:focus-visible{outline:3px solid #2f9e64;outline-offset:2px}
+input,select,textarea{min-height:44px;border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:8px 12px}
+header{background:#0c0c0c;color:#fff;padding:12px 20px;display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;justify-content:space-between}
+header h1{font-size:20px}
+header small{color:#b8f5d0;display:block;font-size:13px}
+nav{display:flex;gap:6px}
+nav a{color:#fff;text-decoration:none;padding:10px 16px;border-radius:999px;border:1px solid #333;min-height:44px;display:flex;align-items:center}
+nav a[aria-current=page]{background:#b8f5d0;color:#0c0c0c;border-color:#b8f5d0}
+#banner{padding:8px 20px;font-size:14px;background:var(--amberBg);color:var(--amber)}
+#banner:empty{display:none}
+main{max-width:1240px;margin:0 auto;padding:0 16px 48px}
+.view[hidden]{display:none!important}
+/* kiosk */
+#kiosk{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);min-height:calc(100vh - 70px)}
+.kL{background:var(--mint);color:var(--mintInk);padding:28px clamp(16px,3vw,40px)}
+.kR{padding:28px clamp(16px,3vw,40px);display:flex;flex-direction:column;gap:16px}
+.clock{font-size:clamp(56px,9vw,104px);font-weight:700;letter-spacing:-.02em}
+.date{font-size:18px;margin:4px 0 20px}
+#q{width:100%;font-size:20px;min-height:56px;border:2px solid #0c0c0c;background:#fff;color:#0c0c0c}
+.shiftBtns{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:16px 0 12px}
+.shiftBtns button{min-height:64px;font-size:18px;font-weight:700;border:2px solid currentColor;background:transparent;color:inherit;line-height:1.15}
+.shiftBtns button span{display:block;font-size:13px;font-weight:400}
+.shiftBtns button[aria-pressed=true]{background:var(--mintInk);color:var(--mint)}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:8px}
+.tile{min-height:68px;text-align:left;border:1px solid #0c0c0c33;background:#ffffffcc;color:#0c0c0c;padding:8px 10px;display:flex;flex-direction:column;justify-content:center;line-height:1.2}
+.tile b{font-size:17px}.tile i{font-style:normal;font-size:13px;color:#444}
+.tile.in{background:#0c0c0c;color:#b8f5d0}.tile.in i{color:#b8f5d0}
+.tile.out{opacity:.5}
+.hint{font-size:14px;color:var(--mute)}
+.kL .hint{color:inherit;opacity:.75}
+.card{border:1px solid var(--line);border-radius:16px;padding:20px}
+#pick{min-height:320px;display:flex;flex-direction:column;justify-content:center;gap:10px}
+#pick .who{font-size:clamp(30px,4vw,44px)}
+#pick .big{min-height:88px;font-size:26px;font-weight:700;border:0;background:#0c0c0c;color:#b8f5d0;border-radius:14px}
+#pick .big.out{background:var(--ink);color:var(--bg)}
+.res{font-size:22px;font-weight:700;padding:14px 16px;border-radius:12px}
+.res.ok{background:var(--mint);color:var(--mintInk)}.res.late{background:var(--redBg);color:var(--red)}.res.info{background:var(--soft)}
+#recent{list-style:none;margin:0;padding:0;font-size:15px}
+#recent li{display:flex;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}
+/* office */
+.bar{display:flex;flex-wrap:wrap;gap:12px;align-items:end;padding:20px 0}
+.bar label{display:flex;flex-direction:column;font-size:13px;color:var(--mute);gap:4px}
+.kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:0;border:1px solid var(--line);border-radius:16px;overflow:hidden}
+.kpi{padding:16px 18px;border-right:1px solid var(--line)}
+.kpi:last-child{border-right:0}
+.kpi .num{font-size:44px;font-weight:700}
+.kpi.hl{background:var(--mint);color:var(--mintInk)}
+.kpi.bad .num{color:var(--red)}
+.kpi p{margin:4px 0 0;font-size:14px}
+h2{font-size:28px;margin:36px 0 6px}
+.sub{color:var(--mute);margin:0 0 14px;font-size:15px}
+.shifts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.shift{border:1px solid var(--line);border-radius:16px;overflow:hidden}
+.shift h3{font-size:20px;padding:14px 16px 2px}
+.shift .t{padding:0 16px 10px;color:var(--mute);font-size:14px}
+.prog{height:10px;background:var(--soft);margin:0 16px 12px;border-radius:99px;overflow:hidden}
+.prog i{display:block;height:100%;background:#2f9e64}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:middle}
+th{font-size:13px;font-weight:500;color:var(--mute)}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+.pst tr:last-child td{font-weight:700;border-bottom:0;background:var(--soft)}
+.diff{color:var(--red);font-weight:700}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
+.chips button{min-height:40px;border-radius:999px;font-size:14px}
+.chips button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.tag{display:inline-block;padding:2px 10px;border-radius:999px;font-size:13px;white-space:nowrap}
+.tag.ok{background:var(--mint);color:var(--mintInk)}.tag.late,.tag.abs{background:var(--redBg);color:var(--red)}.tag.wait{background:var(--soft);color:var(--mute)}.tag.miss{background:var(--amberBg);color:var(--amber)}.tag.ex{background:var(--soft);color:var(--ink)}
+td button{min-height:36px;padding:0 10px;font-size:14px}
+.audit td select,.audit td input{min-height:40px;font-size:15px;width:100%}
+details{border:1px solid var(--line);border-radius:16px;padding:12px 16px;margin-top:16px}
+summary{cursor:pointer;font-weight:700;min-height:32px}
+textarea{width:100%;min-height:140px;font-size:13px}
+dialog{border:1px solid var(--line);border-radius:16px;background:var(--bg);color:var(--ink);max-width:420px;width:calc(100% - 32px)}
+dialog::backdrop{background:#0008}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:end}
+.row label{display:flex;flex-direction:column;font-size:13px;color:var(--mute);gap:4px;flex:1}
+.note{font-size:13px;color:var(--mute)}
+@media(max-width:900px){#kiosk{grid-template-columns:minmax(0,1fr)}.shifts{grid-template-columns:minmax(0,1fr)}.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.kpi{border-bottom:1px solid var(--line)}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+#gate[hidden]{display:none!important}
+</style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script></head>
+<body>
+<header>
+  <div><h1>Fulfilment CFW · ลงเวลาตามกะ</h1><small id="mode">กำลังเชื่อมต่อฐานข้อมูล…</small></div>
+  <nav><a href="#kiosk" id="navK">จุดลงเวลา</a><a href="#office" id="navO">Back-office</a></nav>
+</header>
+<div id="banner"></div>
+<div id="gate" hidden style="position:fixed;inset:0;background:var(--bg);z-index:50;display:grid;place-items:center;padding:16px">
+  <form id="gateF" style="max-width:360px;width:100%;display:flex;flex-direction:column;gap:12px">
+    <h2 style="margin:0">Fulfilment CFW</h2><p class="sub" style="margin:0">ใส่รหัสเข้าใช้ (ตั้งไว้ใน Vercel) ครั้งเดียวต่อเครื่อง</p>
+    <input id="gateC" type="password" autocomplete="current-password" placeholder="รหัสเข้าใช้" required>
+    <button style="background:#0c0c0c;color:#b8f5d0;border:0">เข้าใช้งาน</button><p class="note" id="gateM"></p>
+  </form>
+</div>
+
+<section id="kiosk" class="view" hidden>
+  <div class="kL">
+    <div class="clock num" id="clock">--:--</div>
+    <div class="date" id="today"></div>
+    <label for="q" class="hint">สแกนบัตร / พิมพ์รหัสพนักงาน หรือชื่อเล่น แล้วกด Enter</label>
+    <input id="q" autocomplete="off" inputmode="search" placeholder="เช่น 20287918 หรือ จิ๊บ">
+    <div class="shiftBtns" id="kShifts"></div>
+    <div class="tiles" id="tiles"></div>
+    <p class="hint" id="tileHint"></p>
+  </div>
+  <div class="kR">
+    <div class="card" id="pick"><p class="hint">แตะชื่อตัวเองทางซ้าย หรือสแกนบัตร เพื่อลงเวลาเข้า/ออกงาน</p></div>
+    <div><h3>ลงเวลาล่าสุด</h3><ul id="recent"></ul></div>
+  </div>
+</section>
+
+<main id="office" class="view" hidden>
+  <div class="bar">
+    <label>วันที่ (ตามตารางกะ)<input type="date" id="day"></label>
+    <button id="toToday">วันนี้</button>
+    <label>อนุโลมสาย (นาที)<input type="number" id="grace" min="0" max="60" style="width:110px"></label>
+    <button id="copyCsv">คัดลอก CSV ของวันนี้</button>
+    <span class="note" id="copied"></span>
+  </div>
+  <div class="kpis" id="kpis"></div>
+
+  <h2>Plan · Show · Diff ตามกะ</h2>
+  <p class="sub">Plan = คนที่มีกะในตาราง, Show = เช็คอินแล้ว, Diff = ยังขาด</p>
+  <div class="shifts" id="shifts"></div>
+
+  <h2>รายชื่อพนักงานและเวลาทำงาน</h2>
+  <p class="sub" id="listSub"></p>
+  <div class="chips" id="chips"></div>
+  <div class="scroll"><table class="stack" id="list"></table></div>
+
+  <h2>Audit คนไม่มาทำงาน</h2>
+  <p class="sub">คนที่มีกะแต่ไม่เช็คอินเมื่อเลยเวลาเริ่มกะ ระบุเหตุผลเพื่อเก็บเป็นประวัติ</p>
+  <div class="scroll"><table class="stack audit" id="audit"></table></div>
+
+  <h2>สรุปทั้งเดือน</h2>
+  <p class="sub">นับวันที่มาสายและขาดงานของแต่ละคน จากข้อมูลที่บันทึกไว้</p>
+  <div class="row"><label>เดือน<input type="month" id="mon"></label><button id="loadMon">ดึงสรุป</button></div>
+  <div class="scroll" style="margin-top:12px"><table class="stack" id="monT"></table></div>
+
+  <details>
+    <summary>ตั้งค่าตารางกะ (นำเข้าจาก Excel)</summary>
+    <p class="note">เปิดไฟล์ตารางกะ เลือกแถวพนักงานตั้งแต่คอลัมน์ ลำดับ ถึงวันสุดท้ายของเดือน (เหมือนในชีต ธ.ค.) คัดลอก แล้ววางด้านล่าง ระบบอ่านรหัส ชื่อ ชื่อเล่น ตำแหน่ง และรหัสกะรายวัน (ไม่เก็บเบอร์โทร)</p>
+    <div class="row"><label>เดือนของตาราง<input type="month" id="impMon"></label></div>
+    <textarea id="impTxt" placeholder="วางข้อมูลจาก Excel ที่นี่"></textarea>
+    <div class="row"><button id="impBtn">ตรวจและบันทึกตาราง</button><span class="note" id="impMsg"></span></div>
+    <p class="note">รหัสกะ: ตัวเลข = ชั่วโมงเริ่มงาน ทำงาน 9 ชม. (เช่น 5 = 05:00–14:00, 21 = 21:00–06:00) · W5 = ทำงานวันหยุดกะ 5 · F = วันหยุด · C = หยุดประเพณี · V = พักร้อน · S/ลา = ลา</p>
+    <p class="note" id="rosterInfo"></p>
+  </details>
+  <p class="note" style="margin-top:16px">สมมติฐาน (แก้ได้): แบ่งกลุ่มกะจากชั่วโมงเริ่ม เช้า 04–07 น., กลาง/บ่าย 08–20 น., ดึก 21–03 น. · กลุ่มตำแหน่ง: Picker = ตำแหน่งที่มีคำว่า Picker, Loader = มีคำว่า Loader รวม Temporary-Picker (Loader), Support = มีคำว่า Support, Planner/Sup = FFM, SM และ Supervisor อื่น ๆ · พนักงาน 2 คนที่ไม่มีรหัสในไฟล์ใช้รหัสชั่วคราว X-ชื่อเล่น</p>
+</main>
+
+<dialog id="dlg"><form method="dialog" id="dlgF">
+  <h3 id="dlgT"></h3><p class="note" id="dlgS"></p>
+  <div class="row"><label>เวลาเข้า<input type="time" id="dIn"></label><label>เวลาออก<input type="time" id="dOut"></label></div>
+  <div class="row" style="margin-top:10px"><label>หมายเหตุ<input id="dNote" placeholder="เช่น ลืมสแกน"></label></div>
+  <div class="row" style="margin-top:16px;justify-content:flex-end"><button value="cancel">ยกเลิก</button><button id="dSave" value="save" style="background:#0c0c0c;color:#b8f5d0;border:0">บันทึก</button></div>
+</form></dialog>
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pad=n=>String(n).padStart(2,'0');
+const key=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const parseKey=k=>{const [y,m,d]=k.split('-').map(Number);return new Date(y,m-1,d)};
+const addDays=(k,n)=>{const d=parseKey(k);d.setDate(d.getDate()+n);return key(d)};
+const hm=t=>{if(t==null)return '';const d=new Date(t);return pad(d.getHours())+':'+pad(d.getMinutes())};
+const TH_DAYS=['อาทิตย์','จันทร์','อังคาร','พุธ','พฤหัสบดี','ศุกร์','เสาร์'];
+const TH_MON=['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'];
+const thDate=k=>{const d=parseKey(k);return 'วัน'+TH_DAYS[d.getDay()]+' '+d.getDate()+' '+TH_MON[d.getMonth()]+' '+(d.getFullYear()+543)};
+const LEN=9; // ชั่วโมงต่อกะ
+const GROUPS=[{id:'m',name:'กะเช้า',range:'เริ่ม 04:00–07:00'},{id:'a',name:'กะกลาง / บ่าย',range:'เริ่ม 08:00–20:00'},{id:'n',name:'กะดึก',range:'เริ่ม 21:00–03:00'}];
+const POS=['Picker','Loader','Planner/Sup','Support'];
+const posGroup=p=>/loader/i.test(p)?'Loader':/picker/i.test(p)?'Picker':/support/i.test(p)?'Support':'Planner/Sup';
+const startOf=code=>{const m=/^W?(\d{1,2})$/.exec(String(code||'').trim());return m?+m[1]:null};
+const groupOf=h=>h==null?null:(h>=4&&h<=7)?'m':(h>=8&&h<=20)?'a':'n';
+const REASONS=['','ลาป่วย','ลากิจ','พักร้อน','สลับกะ','ขาดไม่แจ้ง','อื่น ๆ'];
+
+const DEFAULT_ROSTER={'2026-12':[{"id":"20287918","name":"นางสาวสุภาพร เขมาชะ","nick":"จิ๊บ","pos":"FFM","d":["F","6","6","10","10","5","5","F","5","5","6","6","14","14","F","5","F","C","5","5","6","5","F","C","6","14","F","6","F","14","14"]},{"id":"20289512","name":"นายวรวุฒิ พงษ์สำเภา","nick":"เบียร์","pos":"SM_O2O","d":["6","F","C","5","6","14","14","10","F","10","14","14","10","5","5","F","5","5","F","F","C","14","10","10","F","5","5","F","6","10","10"]},{"id":"20396119","name":"นางสาวพัณณ์ชิตา ปันใจ","nick":"ติ่ง","pos":"Staff2 - Lead Loader","d":["5","10","10","5","W5","F","10","5","5","10","5","5","F","10","10","5","5","5","5","F","10","10","5","5","5","5","F","10","10","5","W5"]},{"id":"X-แบมบู","name":"นางสาวปรียาดา แก้วตันใจ","nick":"แบมบู","pos":"Supervisor - delivery","d":["10","5","5","F","W","5","5","5","10","5","10","F","5","5","5","10","10","10","F","5","5","5","10","10","10","F","5","5","5","10","W10"]},{"id":"20293595","name":"นางสาวณิชกานต์ มั่นคง","nick":"กันต์","pos":"Supervisor - Support","d":["12","12","12","F","W","10","10","14","14","14","10","F","5","8","14","14","14","14","F","10","14","10","14","14","14","F","10","12","12","12","W14"]},{"id":"20292496","name":"นางสาวกรวรรณ นพขำ","nick":"จอม","pos":"Supervisor - operation","d":["21","21","F","8","W8","8","8","8","21","F","8","8","8","8","8","21","F","21","21","21","21","21","21","F","8","8","8","8","F","21","W21"]},{"id":"20379092","name":"นางสาวรุ่งนภา กุออ","nick":"ฟาร์ม","pos":"Staff 2 - Lead Picker","d":["8","F","21","21","W21","21","21","21","F","21","21","21","21","21","21","F","8","8","8","8","8","8","F","21","21","21","21","21","21","F","W8"]},{"id":"20358307","name":"นางสาว อุษาณี พลเวียง","nick":"ฝ้าย","pos":"Staff 1 - Picker","d":["5","5","9","5","W","F","14","14","8","8","5","F","14","14","14","14","14","14","F","5","5","5","8","8","14","F","5","5","5","8","W14"]},{"id":"20396009","name":"นายยสุธีรพันธ์ ต้นประเสริฐ","nick":"ไกด์","pos":"Staff 1 - Picker","d":["F","14","14","14","W14","14","10","F","5","5","14","14","10","10","F","5","5","5","5","10","10","F","5","5","5","14","14","14","F","5","W5"]},{"id":"20379091","name":"นางสาวกชนันท์ ชัยวัง","nick":"เฟิน","pos":"Staff 1 - Picker","d":["14","9","5","F","W5","5","5","5","14","14","F","5","5","5","5","8","10","F","14","14","14","14","14","14","F","5","10","10","14","14","W"]},{"id":"20396014","name":"นายเจษฎากร จองคำอาง","nick":"คิว","pos":"Staff 1 - Picker","d":["21","21","21","21","W21","F","4","4","4","4","4","4","4","F","5","5","5","5","5","5","","","","","","","","","","",""]},{"id":"20440368","name":"นายรัชพล รักความก้าวหน้า","nick":"เบ้","pos":"Temporary-Picker","d":["5","5","5","4","W4","4","F","21","21","21","21","21","21","F","4","5","5","5","5","21","F","5","5","5","21","21","21","F","5","5","W5"]},{"id":"20433920","name":"นางสาวแคทลียา ศิริ","nick":"นัททอม","pos":"Temporary-Picker","d":["21","21","21","21","W21","21","F","4","4","4","4","4","4","F","21","21","21","21","21","21","","","","","","","","","","",""]},{"id":"20440610","name":"นางสาววรรณพร อินสุวรรณโณ","nick":"โม","pos":"Temporary-Picker","d":["F","21","21","21","W21","21","21","F","4","4","4","4","21","21","F","5","5","5","5","5","5","F","21","21","21","21","21","21","F","21","W21"]},{"id":"20440377","name":"นายเกิดพันธ์ สุมทุม","nick":"แซม","pos":"Temporary-Picker","d":["F","21","21","21","W21","21","21","F","4","4","4","4","4","4","F","21","21","21","21","21","21","F","5","5","21","21","21","21","F","21","W21"]},{"id":"20292472","name":"นายสิทธิชัย เตชะดิลก","nick":"ฮาร์ท","pos":"Staff 1 - Picker","d":["F","21","21","21","W21","21","21","F","21","21","21","21","21","21","F","5","5","5","5","5","5","F","21","21","21","21","21","21","F","21","W21"]},{"id":"20440376","name":"นางสาวบัณพร สังขราภิรมย์","nick":"มิ้ว","pos":"Temporary-Picker","d":["21","F","5","4","W4","4","4","4","F","21","21","21","21","21","21","F","5","5","5","5","5","5","F","21","21","21","21","21","21","F","W5"]},{"id":"20362192","name":"นางสาวพรชิตา ไชยปิน","nick":"ยิ้ม","pos":"Temporary-Picker","d":["21","F","5","4","W4","4","4","4","F","21","21","21","21","21","21","F","5","5","5","21","21","21","F","21","21","21","21","21","21","F","W5"]},{"id":"20440375","name":"นายมนต์ชัย ยอดปัญญา","nick":"บิวต์","pos":"Temporary-Picker","d":["21","F","5","4","W4","4","4","4","F","4","4","4","4","21","21","F","21","21","21","21","21","21","F","5","5","5","5","5","21","F","W21"]},{"id":"20379665","name":"นางสาวสุชาดา ปัญญามูล","nick":"ปุ้ย","pos":"Temporary-Picker","d":["5","5","F","21","W21","21","21","21","21","F","4","4","4","4","4","5","F","21","21","21","21","21","21","F","5","5","5","5","21","F","W21"]},{"id":"20423554","name":"นางสาวธนพร แดนเขตต์","nick":"ตัง","pos":"Temporary-Picker","d":["5","5","F","21","W21","21","21","21","21","F","4","4","4","4","4","5","F","21","21","21","21","21","21","F","5","5","5","5","5","F","W21"]},{"id":"20434214","name":"นางสาวเจนจิรา ธิลังกา","nick":"ปูเป้","pos":"Temporary-Picker","d":["5","5","F","4","W4","4","4","21","21","F","21","21","21","21","21","21","F","5","5","5","5","5","5","F","5","5","21","21","21","F","W5"]},{"id":"20368449","name":"นายนราวุฒิ บุญแผ่","nick":"แต้งค์","pos":"Staff 1 - Picker","d":["5","5","5","F","W21","21","21","21","21","21","F","4","4","4","4","21","21","F","21","21","21","21","21","21","F","5","5","5","5","5","W5"]},{"id":"20366489","name":"นางสาวอริสา ใจบุญ","nick":"เกมส์","pos":"Staff 1 - Picker","d":["21","21","21","F","W21","21","21","21","21","21","F","4","4","4","4","21","21","F","21","21","21","21","21","21","F","5","5","5","5","5","W5"]},{"id":"X-เนิอร์ส","name":"นายภูมิพัฒน์ วิสิฐศรีพาณิชย์","nick":"เนิอร์ส","pos":"Temporary-Picker","d":["21","21","21","21","W","F","4","4","4","4","F","4","21","21","21","21","21","F","5","5","5","5","5","5","F","21","21","21","21","21","W21"]},{"id":"20422250","name":"นายวัฒนา คณารีย์","nick":"โป้","pos":"Temporary-Picker","d":["21","21","21","F","W4","21","21","21","21","21","21","F","4","4","4","5","5","5","F","21","21","21","21","21","21","F","5","5","5","5","W5"]},{"id":"20379736","name":"นางสาวณัฐวรา ศิริปัญญา","nick":"ขนุน","pos":"Temporary-Picker","d":["5","5","5","F","W8","4","4","4","4","4","4","F","21","21","21","21","21","21","F","5","5","5","5","5","5","F","21","21","21","21","W"]},{"id":"20379737","name":"นางสาววิภากร แซ่หวัง","nick":"ขนมผิง","pos":"Temporary-Picker","d":["5","5","5","F","W8","4","4","4","4","4","4","F","21","21","21","21","21","21","F","5","","","","","","","","","","",""]},{"id":"20439335","name":"นายปรีชา มีเสือ","nick":"เขต","pos":"Temporary-Picker","d":["21","21","21","F","W4","4","4","4","4","4","4","F","21","21","21","21","21","21","F","5","5","5","5","5","5","F","5","21","21","21","W21"]},{"id":"20379666","name":"นายกอบกุล ยุอินทร์","nick":"นัด","pos":"Temporary-Picker","d":["5","5","5","4","W8","F","21","21","21","21","21","21","F","4","4","5","5","5","5","F","21","21","21","21","21","21","F","5","5","5","W5"]},{"id":"20142219","name":"นางสาวสุทธิดา วิสุทโท","nick":"ว่าน","pos":"Staff 1 - Picker","d":["5","5","5","4","W8","F","21","21","21","21","21","21","F","4","4","5","5","21","21","F","21","21","21","21","21","21","F","5","5","5","W5"]},{"id":"20343446","name":"นางสาวประภาพร อินตื้อ","nick":"วิ","pos":"Staff 1 - Picker","d":["21","21","21","21","W21","F","4","4","4","4","21","21","F","21","21","21","21","21","21","F","5","5","5","5","5","5","F","21","21","21","W21"]},{"id":"20395532","name":"นายวิทยา ปะแต","nick":"อามร์มี่","pos":"Temporary-Picker","d":["21","21","21","21","W21","F","4","21","21","21","21","21","F","4","4","21","21","21","21","F","5","5","5","5","5","5","F","21","21","21","W21"]},{"id":"20434171","name":"นางสาวสลิลทิพย์ พิศาลมงคลรัตน์","nick":"อิง","pos":"Temporary-Picker","d":["5","5","5","4","W4","F","21","21","21","21","21","21","F","4","4","5","5","5","5","F","21","21","21","21","21","21","F","5","5","5","W5"]},{"id":"20382436","name":"นายกชกร จันทร์แจ่ม","nick":"ไอซ์","pos":"Temporary-Picker (Loader)","d":["7","7","F","7","W7","7","4","7","7","F","7","10","7","4","4","4","F","5","5","4","4","5","7","F","4","4","4","7","F","4","W"]},{"id":"20440503","name":"นาย นิพฐพณธ์ เชาวลิตร","nick":"เฟิร์ส","pos":"Temporary-Picker (Loader)","d":["4","F","7","4","W4","4","7","4","F","4","4","4","4","7","10","F","4","4","4","5","7","7","F","7","10","7","7","4","4","F","W7"]},{"id":"20379089","name":"นายรัชชานนท์ อินสอน","nick":"เฟิร์ส","pos":"Staff 1- Picker","d":["4","4","4","4","W4","4","F","4","4","7","4","4","4","F","5","7","7","10","7","7","F","4","4","4","5","5","5","F","7","7","W4"]},{"id":"20386371","name":"นายวชิรวิทย์ กากุล","nick":"คอป","pos":"Staff1 - Loader","d":["F","5","5","5","W6","10","10","F","5","5","6","6","6","6","F","5","5","7","10","10","5","F","5","5","6","6","7","6","F","5","W5"]},{"id":"20338507","name":"นายกิตติพงศ์ ศรีมณี","nick":"นิว","pos":"Staff1 - Loader","d":["5","F","10","10","W7","5","5","6","F","6","5","5","6","6","7","F","5","5","5","6","6","7","F","6","6","10","10","5","5","F","W5"]},{"id":"20425315","name":"นาย ยุทธพิชัย ธนันต์ชัยเดชากร","nick":"นุ","pos":"Temporary-Picker (Loader)","d":["6","5","5","6","W10","F","5","6","6","10","10","F","5","5","6","6","5","5","F","6","6","5","5","6","7","F","6","10","10","5","W5"]},{"id":"20424681","name":"นายนวมินทร์ ประจันทกาญจน์","nick":"ปาล์ม","pos":"Temporary-Picker (Loader)","d":["7","6","5","F","W6","5","5","10","10","6","F","6","5","5","6","6","6","F","5","5","10","10","5","5","F","6","6","6","5","6","W6"]},{"id":"20352716","name":"นางสาวผกามาศ ภูสมที","nick":"พิม","pos":"Staff1 - Loader","d":["7","7","7","7","W7","F","6","7","7","7","7","7","F","7","7","7","7","7","7","F","7","7","7","7","7","7","F","7","7","7","W7"]},{"id":"20293400","name":"นางสาววรรณิการ์ สายสวาท","nick":"ตูน","pos":"Staff1 - Loader","d":["6","6","6","F","W","7","7","5","5","5","7","F","7","5","7","10","10","7","F","7","5","5","6","5","5","F","7","5","5","5","W10"]},{"id":"20397634","name":"นายปฎิภาณ ยาวิชัย","nick":"ไม้","pos":"Temporary-Picker (Loader)","d":["10","10","6","5","W5","6","F","7","6","5","5","5","7","F","5","5","6","6","6","5","F","6","10","10","5","5","5","F","6","6","W6"]},{"id":"20382435","name":"นายเชนณรงณ์ เลาคำ","nick":"เชน","pos":"Staff1 - Loader","d":["5","5","F","6","W5","6","6","5","5","F","6","7","10","10","5","5","F","6","6","7","5","6","6","F","7","5","5","5","6","F","W"]},{"id":"20396018","name":"นายกรียงศักดิ์ จันตาคำ","nick":"กอล์ฟ","pos":"Staff 1 - Admind Support","d":["14","14","14","10","W10","14","F","5","ลา","5","5","10","14","F","7","7","10","10","14","14","F","7","7","7","10","14","14","F","7","7","W7"]},{"id":"20359809","name":"นางสาวเบญจวรรณ ใจอินทร์","nick":"น้ำหวาน","pos":"Staff 1 - Picker","d":["7","7","7","14","W14","F","14","10","10","10","14","14","F","14","14","10","7","7","10","F","10","14","14","14","7","10","F","14","14","14","W10"]}]};
+const S={db:null,mode:'wait',rosters:{...DEFAULT_ROSTER},days:{},subs:{},grace:5,day:key(new Date()),filter:'all',kGroup:null,picked:null,clear:0};
+
+
+/* ---------- Vercel API (แทน Claude db) ---------- */
+const API={code:''};try{API.code=localStorage.getItem('cfw-code')||''}catch(e){}
+async function call(body){const r=await fetch('/api/db',{method:'POST',headers:{'Content-Type':'application/json','x-access-code':API.code},body:JSON.stringify(body)});const j=await r.json().catch(()=>({}));if(!r.ok){const e=new Error(j.error||('HTTP '+r.status));e.code=r.status===401?'auth':'unavailable';throw e}return j}
+const mkSnap=(id,j)=>({id,exists:!!j.exists,data:()=>j.data,metadata:{fromCache:false,hasPendingWrites:false}});
+const watchers={};
+function refresh(path){const id=path.split('/')[1];return call({op:'get',path}).then(j=>{for(const cb of (watchers[path]||[]))cb(mkSnap(id,j))}).catch(()=>{})}
+const apiDb={
+  doc(path){const id=path.split('/')[1];return{
+    get:async()=>mkSnap(id,await call({op:'get',path})),
+    set:async d=>{await call({op:'set',path,data:d});refresh(path)},
+    update:async d=>{await call({op:'merge',path,data:d});refresh(path)},
+    onSnapshot(next,err){(watchers[path]=watchers[path]||new Set).add(next);let fails=0;const tick=()=>{if(document.hidden)return;call({op:'get',path}).then(j=>{fails=0;banner('');next(mkSnap(id,j))}).catch(e=>{if(++fails>=2)banner('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ ข้อมูลอาจไม่อัปเดต ('+e.message+')')})};tick();const t=setInterval(tick,10000);return()=>{clearInterval(t);watchers[path].delete(next)}}
+  }},
+  collection(c){const mk=month=>({where:(f,op,v)=>mk(v),get:async()=>{const j=await call({op:'list',collection:c,month});return{docs:j.docs.map(d=>({id:d.id,exists:true,data:()=>d.data}))}}});return mk()}
+};
+
+/* ---------- roster ---------- */
+const rosterFor=k=>S.rosters[k.slice(0,7)]||null;
+const codeOf=(id,k)=>{const r=rosterFor(k);if(!r)return '';const s=r.find(x=>x.id===id);if(!s)return '';const i=+k.slice(8)-1;return s.d[i]||''};
+const allStaff=()=>{const m=new Map();for(const mk of Object.keys(S.rosters).sort())for(const s of S.rosters[mk])m.set(s.id,s);return [...m.values()]};
+const staffById=id=>allStaff().find(s=>s.id===id);
+const shiftStart=(k,h)=>{const d=parseKey(k);d.setHours(h,0,0,0);return d.getTime()};
+
+/* ---------- storage ---------- */
+const LS='cfw-att-';
+const lsGet=k=>{try{return JSON.parse(localStorage.getItem(k)||'null')}catch(e){return null}};
+const lsSet=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
+const rows=k=>(S.days[k]&&S.days[k].rows)||{};
+const queues={};
+function watch(k){
+  if(S.subs[k])return;
+  if(S.mode==='db'){
+    S.subs[k]=S.db.doc('att/'+k).onSnapshot(s=>{S.days[k]=s.exists?s.data():{};S.days[k].__ok=s.exists;renderAll()},e=>{banner('อ่านข้อมูลวันที่ '+k+' ไม่ได้ ('+e.code+')')});
+  }else{S.days[k]=lsGet(LS+k)||{};S.subs[k]=()=>{}}
+}
+function prune(){const keep=new Set([key(new Date()),addDays(key(new Date()),-1),S.day,addDays(S.day,-1)]);for(const k of Object.keys(S.subs))if(!keep.has(k)){S.subs[k]();delete S.subs[k];delete S.days[k]}for(const k of keep)watch(k)}
+function writeRec(k,id,patch){
+  const run=async()=>{
+    if(S.mode==='db'){
+      await S.db.doc('att/'+k).update({date:k,m:k.slice(0,7),rows:{[id]:patch}});
+    }else{
+      const d=lsGet(LS+k)||{date:k,m:k.slice(0,7),rows:{}};d.rows[id]={...(d.rows[id]||{}),...patch};lsSet(LS+k,d);S.days[k]=d;renderAll();
+    }
+  };
+  queues[k]=(queues[k]||Promise.resolve()).then(run,run);
+  return queues[k].catch(e=>{banner('บันทึกไม่สำเร็จ: '+(e&&e.code||e)+(e&&e.code==='quota_exceeded'?' (ฐานข้อมูลเต็ม)':''));throw e});
+}
+function banner(t){$('banner').textContent=t}
+
+/* ---------- status ---------- */
+function statusOf(s,k,now){
+  const code=codeOf(s.id,k),h=startOf(code),r=rows(k)[s.id]||{};
+  const o={s,code,h,g:groupOf(h),r,in:r.in,out:r.out};
+  if(h==null){
+    if(r.in){o.g=groupOf(new Date(r.in).getHours());o.tag=['ex','นอกตาราง'];o.unplanned=true}
+    else{o.off=true;o.tag=['wait',code||'ไม่มีกะ']}
+    return o;
+  }
+  o.st=shiftStart(k,h);o.en=o.st+LEN*36e5;o.plan=true;
+  const g=S.grace*6e4;
+  if(r.in){
+    o.late=Math.max(0,Math.round((r.in-o.st)/6e4));
+    if(r.in-o.st>g){o.isLate=true;o.tag=['late','สาย '+o.late+' นาที']}else o.tag=['ok','ตรงเวลา'];
+    if(r.out&&r.out<o.en-5*6e4)o.early=Math.round((o.en-r.out)/6e4);
+  }else if(r.abs&&r.abs.reason){o.isAbs=now>o.st+g;o.tag=['abs',r.abs.reason]}
+  else if(now<=o.st+g)o.tag=['wait','รอเข้างาน'];
+  else if(now<o.en){o.missing=true;o.tag=['miss','ยังไม่มา · เลย '+Math.round((now-o.st)/6e4)+' นาที']}
+  else{o.isAbs=true;o.tag=['abs','ขาดงาน']}
+  return o;
+}
+function dayList(k,now){
+  const ids=new Set((rosterFor(k)||[]).map(s=>s.id));for(const id of Object.keys(rows(k)))ids.add(id);
+  return [...ids].map(id=>staffById(id)||{id,name:id,nick:id,pos:''}).map(s=>statusOf(s,k,now));
+}
+
+/* ---------- check in / out ---------- */
+function decide(id,now){
+  const t=key(new Date(now)),y=addDays(t,-1);
+  const th=startOf(codeOf(id,t)),tst=th==null?null:shiftStart(t,th);
+  for(const k of [t,y]){const r=rows(k)[id];if(r&&r.in&&!r.out){const h=startOf(codeOf(id,k));const en=h==null?r.in+LEN*36e5:shiftStart(k,h)+LEN*36e5;if(now<en+3*36e5&&(k===t||tst==null||now<tst-2*36e5))return{act:'out',k,h}}}
+  for(const k of [t,y]){const h=startOf(codeOf(id,k));if(h==null)continue;const st=shiftStart(k,h);if(now>=st-4*36e5&&now<=st+LEN*36e5){const r=rows(k)[id];if(r&&r.in&&r.out)return{act:'done',k,h,r};return{act:'in',k,h}}}
+  return{act:'in',k:t,h:null};
+}
+function pick(id){
+  const s=staffById(id);if(!s){showPick(`<div class="res late">ไม่พบรหัส/ชื่อ “${esc(id)}”</div>`);return}
+  if(S.mode==='wait'){showPick('<div class="res info">กำลังเชื่อมต่อฐานข้อมูล รอสักครู่แล้วลองใหม่</div>');return}
+  S.picked=id;const now=Date.now(),d=decide(id,now);
+  const sh=d.h==null?'ไม่มีกะในตารางวันนี้':'กะ '+pad(d.h)+':00–'+pad((d.h+LEN)%24)+':00'+(d.k!==key(new Date(now))?' (กะของเมื่อวาน)':'');
+  let body=`<p class="hint">${esc(s.pos)} · ${esc(s.id)}</p><h2 class="who">${esc(s.nick)} <span style="font-size:.5em;font-weight:400">${esc(s.name)}</span></h2><p>${esc(sh)}</p>`;
+  if(d.act==='done')body+=`<div class="res info">ลงเวลาครบแล้ว เข้า ${hm(d.r.in)} ออก ${hm(d.r.out)}</div><button id="bCancel">ปิด</button>`;
+  else body+=`<button class="big ${d.act==='out'?'out':''}" id="bAct">${d.act==='in'?'เข้างาน':'ออกงาน'} ${hm(now)}</button><button id="bCancel">ไม่ใช่ฉัน</button>`;
+  showPick(body);
+  $('bCancel').onclick=resetPick;
+  if($('bAct'))$('bAct').onclick=async()=>{
+    const t=Date.now(),dd=decide(id,t);$('bAct').disabled=true;
+    try{await writeRec(dd.k,id,dd.act==='in'?{in:t,via:'kiosk'}:{out:t});}catch(e){showPick('<div class="res late">บันทึกไม่สำเร็จ ลองอีกครั้ง</div>');return}
+    let msg,cls='ok';
+    if(dd.act==='in'){const late=dd.h==null?0:Math.round((t-shiftStart(dd.k,dd.h))/6e4);if(dd.h==null){msg='เข้างาน '+hm(t)+' · ไม่มีกะในตาราง แจ้งหัวหน้า';cls='info'}else if(late>S.grace){msg='เข้างาน '+hm(t)+' · สาย '+late+' นาที';cls='late'}else msg='เข้างาน '+hm(t)+' · ตรงเวลา'}
+    else msg='ออกงาน '+hm(t)+' · ขอบคุณครับ/ค่ะ';
+    showPick(`<h2 class="who">${esc(s.nick)}</h2><div class="res ${cls}">${esc(msg)}</div>`);
+    S.recent.unshift({n:s.nick,m:msg});S.recent=S.recent.slice(0,8);renderRecent();
+    clearTimeout(S.clear);S.clear=setTimeout(resetPick,5000);
+  };
+  clearTimeout(S.clear);S.clear=setTimeout(resetPick,20000);
+}
+S.recent=[];
+function showPick(h){$('pick').innerHTML=h}
+function resetPick(){S.picked=null;showPick('<p class="hint">แตะชื่อตัวเองทางซ้าย หรือสแกนบัตร เพื่อลงเวลาเข้า/ออกงาน</p>');const q=$('q');q.value='';if(location.hash==='#kiosk')q.focus()}
+function renderRecent(){$('recent').innerHTML=S.recent.map(x=>`<li><b>${esc(x.n)}</b><span>${esc(x.m)}</span></li>`).join('')||'<li class="hint">ยังไม่มี</li>'}
+function findStaff(q){q=q.trim();if(!q)return null;const a=allStaff();return a.find(s=>s.id===q)||a.find(s=>s.nick===q)||null}
+
+/* ---------- kiosk render ---------- */
+function curGroup(){const h=new Date().getHours();return h>=3&&h<8?'m':h>=8&&h<20?'a':'n'}
+function renderKiosk(){
+  const now=new Date();$('clock').textContent=pad(now.getHours())+':'+pad(now.getMinutes());$('today').textContent=thDate(key(now));
+  const g=S.kGroup||curGroup();
+  $('kShifts').innerHTML=GROUPS.map(x=>`<button data-g="${x.id}" aria-pressed="${x.id===g}">${x.name.replace('กะ','')}<span>${x.range}</span></button>`).join('');
+  const k=(g==='n'&&now.getHours()<12)?addDays(key(now),-1):key(now);
+  const q=$('q').value.trim().toLowerCase();
+  let list=dayList(k,now.getTime()).filter(o=>o.plan&&o.g===g);
+  if(q)list=allStaff().filter(s=>s.nick.toLowerCase().includes(q)||s.id.includes(q)||s.name.toLowerCase().includes(q)).map(s=>statusOf(s,k,now.getTime()));
+  list.sort((a,b)=>(a.h??99)-(b.h??99)||a.s.nick.localeCompare(b.s.nick,'th'));
+  $('tiles').innerHTML=list.map(o=>`<button class="tile ${o.out?'out':o.in?'in':''}" data-id="${esc(o.s.id)}"><b>${esc(o.s.nick)}</b><i>${o.h!=null?pad(o.h)+':00':esc(o.code||'-')} · ${esc(posGroup(o.s.pos))}${o.in?' · เข้า '+hm(o.in):''}</i></button>`).join('');
+  $('tileHint').textContent=q?'ผลค้นหาจากพนักงานทั้งหมด':(list.length?'กะของ'+thDate(k)+' · '+list.length+' คน (สีดำ = เช็คอินแล้ว)':'ไม่มีพนักงานในกะนี้ หรือยังไม่มีตารางกะของเดือนนี้');
+}
+
+/* ---------- office render ---------- */
+function renderOffice(){
+  const ae=document.activeElement;if(ae&&ae.closest&&ae.closest('#office table'))return;
+  const now=Date.now(),k=S.day,list=dayList(k,now);
+  const plan=list.filter(o=>o.plan),show=list.filter(o=>o.in),late=list.filter(o=>o.isLate),miss=list.filter(o=>o.missing),abs=list.filter(o=>o.isAbs),out=list.filter(o=>o.out);
+  const pct=plan.length?Math.round(plan.filter(o=>o.in).length/plan.length*100):0;
+  $('kpis').innerHTML=[
+    ['hl',show.length+'<span style="font-size:.45em"> / '+plan.length+'</span>','เช็คอินแล้ว · '+pct+'% ของแผน'],
+    [late.length?'bad':'',late.length,'มาสาย (เกิน '+S.grace+' นาที)'],
+    [miss.length?'bad':'',miss.length,'ยังไม่มา (กะเริ่มแล้ว)'],
+    [abs.length?'bad':'',abs.length,'ขาดงาน / ลา'],
+    ['',out.length,'เช็คเอาท์แล้ว']
+  ].map(([c,n,l])=>`<div class="kpi ${c}"><div class="num">${n}</div><p>${l}</p></div>`).join('');
+  $('shifts').innerHTML=GROUPS.map(g=>{
+    const L=list.filter(o=>o.g===g.id);
+    const rowsH=POS.map(p=>{const P=L.filter(o=>o.plan&&posGroup(o.s.pos)===p).length,Sh=L.filter(o=>o.in&&posGroup(o.s.pos)===p).length;return[p,P,Sh]});
+    const tp=rowsH.reduce((a,r)=>a+r[1],0),ts=rowsH.reduce((a,r)=>a+r[2],0);
+    const hs=[...new Set(L.filter(o=>o.plan).map(o=>o.h))].sort((a,b)=>((a+20)%24)-((b+20)%24)).map(h=>pad(h)+':00').join(', ');
+    return `<div class="shift"><h3>${g.name}</h3><div class="t">${hs?'เริ่ม '+hs:g.range}</div><div class="prog"><i style="width:${tp?Math.min(100,ts/tp*100):0}%"></i></div>
+    <table class="pst"><thead><tr><th>ตำแหน่ง</th><th class="n">Plan</th><th class="n">Show</th><th class="n">Diff</th></tr></thead><tbody>
+    ${rowsH.map(([p,P,Sh])=>`<tr><td>${p}</td><td class="n">${P}</td><td class="n">${Sh}</td><td class="n ${P-Sh>0?'diff':''}">${P-Sh}</td></tr>`).join('')}
+    <tr><td>Total</td><td class="n">${tp}</td><td class="n">${ts}</td><td class="n ${tp-ts>0?'diff':''}">${tp-ts}</td></tr></tbody></table></div>`}).join('');
+  const F={all:['ทั้งหมด',o=>o.plan||o.in],late:['มาสาย',o=>o.isLate],miss:['ยังไม่มา',o=>o.missing],abs:['ขาด/ลา',o=>o.isAbs],in:['อยู่ในงาน',o=>o.in&&!o.out],ex:['นอกตาราง',o=>o.unplanned],off:['วันหยุด',o=>o.off]};
+  $('chips').innerHTML=Object.entries(F).map(([id,[n,f]])=>`<button data-f="${id}" aria-pressed="${S.filter===id}">${n} ${list.filter(f).length}</button>`).join('');
+  const L=list.filter(F[S.filter][1]).sort((a,b)=>(a.h??99)-(b.h??99)||a.s.nick.localeCompare(b.s.nick,'th'));
+  $('listSub').textContent=thDate(k)+' · '+L.length+' คน';
+  $('list').innerHTML='<thead><tr><th>#</th><th>ชื่อ</th><th>ตำแหน่ง</th><th>Shift</th><th>เวลาทำงาน</th><th>เข้า</th><th>ออก</th><th>สถานะ</th><th></th></tr></thead><tbody>'+
+    L.map((o,i)=>`<tr><td>${i+1}</td><td><b>${esc(o.s.nick)}</b> <span class="note">${esc(o.s.name)}</span></td><td>${esc(posGroup(o.s.pos))}</td><td>${o.g?GROUPS.find(g=>g.id===o.g).name.replace('กะ',''):'-'}</td><td>${o.h!=null?pad(o.h)+':00–'+pad((o.h+LEN)%24)+':00':esc(o.code||'-')}</td><td>${hm(o.in)}</td><td>${hm(o.out)}${o.early?' <span class="tag late">ก่อน '+o.early+' น.</span>':''}</td><td><span class="tag ${o.tag[0]}">${esc(o.tag[1])}</span>${o.r.note?' <span class="note">'+esc(o.r.note)+'</span>':''}</td><td><button data-edit="${esc(o.s.id)}">แก้เวลา</button></td></tr>`).join('')+'</tbody>';
+  const A=list.filter(o=>o.isAbs||o.missing);
+  $('audit').innerHTML=A.length?'<thead><tr><th>ชื่อ</th><th>ตำแหน่ง</th><th>กะ</th><th>สถานะ</th><th>เหตุผล</th><th>หมายเหตุ</th></tr></thead><tbody>'+A.map(o=>`<tr><td><b>${esc(o.s.nick)}</b></td><td>${esc(posGroup(o.s.pos))}</td><td>${pad(o.h)}:00</td><td><span class="tag ${o.tag[0]}">${esc(o.missing?o.tag[1]:'ไม่มาทำงาน')}</span></td><td><select data-abs="${esc(o.s.id)}">${REASONS.map(r=>`<option ${((o.r.abs||{}).reason||'')===r?'selected':''} value="${esc(r)}">${r||'— เลือก —'}</option>`).join('')}</select></td><td><input data-absn="${esc(o.s.id)}" value="${esc((o.r.abs||{}).note||'')}" placeholder="เช่น โทรแจ้ง 06:10"></td></tr>`).join('')+'</tbody>':'<tbody><tr><td class="note">ยังไม่มีคนขาดในวันนี้</td></tr></tbody>';
+}
+function renderAll(){renderKiosk();renderOffice();}
+
+/* ---------- monthly ---------- */
+async function loadMonth(){
+  const m=$('mon').value;if(!m)return;$('monT').innerHTML='<tbody><tr><td class="note">กำลังโหลด…</td></tr></tbody>';
+  let docs=[];
+  try{
+    if(S.mode==='db'){const q=await S.db.collection('att').where('m','==',m).get();docs=q.docs.map(d=>d.data())}
+    else{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k.startsWith(LS+m))docs.push(lsGet(k))}}
+  }catch(e){$('monT').innerHTML='<tbody><tr><td class="note">โหลดไม่สำเร็จ</td></tr></tbody>';return}
+  const byDay={};for(const d of docs)if(d&&d.date)byDay[d.date]=d;
+  const roster=S.rosters[m]||[];const now=Date.now();const today=key(new Date());
+  const agg=new Map();
+  const [y,mm]=m.split('-').map(Number);const nd=new Date(y,mm,0).getDate();
+  const save=S.days;S.days={...S.days};
+  for(let i=1;i<=nd;i++){const k=m+'-'+pad(i);if(k>today)break;S.days[k]=byDay[k]||{};
+    for(const o of dayList(k,now)){const a=agg.get(o.s.id)||{s:o.s,plan:0,show:0,late:0,lateMin:0,abs:0,why:{}};
+      if(o.plan)a.plan++;if(o.in)a.show++;if(o.isLate){a.late++;a.lateMin+=o.late}if(o.isAbs){a.abs++;const w=(o.r.abs||{}).reason||'ไม่ระบุ';a.why[w]=(a.why[w]||0)+1}agg.set(o.s.id,a)}}
+  S.days=save;
+  const R=[...agg.values()].filter(a=>a.plan||a.show).sort((a,b)=>b.abs-a.abs||b.late-a.late);
+  $('monT').innerHTML=R.length?'<thead><tr><th>ชื่อ</th><th>ตำแหน่ง</th><th class="n">วันตามแผน</th><th class="n">มา</th><th class="n">สาย (ครั้ง)</th><th class="n">สายรวม (นาที)</th><th class="n">ขาด/ลา</th><th>เหตุผล</th></tr></thead><tbody>'+R.map(a=>`<tr><td><b>${esc(a.s.nick)}</b></td><td>${esc(posGroup(a.s.pos))}</td><td class="n">${a.plan}</td><td class="n">${a.show}</td><td class="n ${a.late?'diff':''}">${a.late}</td><td class="n">${a.lateMin||''}</td><td class="n ${a.abs?'diff':''}">${a.abs}</td><td class="note">${esc(Object.entries(a.why).map(([w,n])=>w+' '+n).join(', '))}</td></tr>`).join('')+'</tbody>':'<tbody><tr><td class="note">ยังไม่มีตารางกะหรือข้อมูลของเดือนนี้</td></tr></tbody>';
+}
+
+/* ---------- import ---------- */
+function parseRoster(txt){
+  const out=[];for(const line of txt.split(/\r?\n/)){const c=line.split('\t');if(c.length<9)continue;const name=(c[2]||'').trim().replace(/\s+/g,' '),pos=(c[4]||'').trim().replace(/\s+/g,' ');if(!name||!pos||name==='ชื่อ-สกุล')continue;const nick=(c[3]||'').trim();const id=(c[1]||'').trim()||'X-'+nick;out.push({id,name,nick,pos,d:c.slice(7,38).map(x=>(x||'').trim())})}
+  return out;
+}
+
+/* ---------- edit dialog ---------- */
+let editId=null;
+function openEdit(id){
+  editId=id;const s=staffById(id),k=S.day,r=rows(k)[id]||{},h=startOf(codeOf(id,k));
+  $('dlgT').textContent=s?s.nick+' · '+s.name:id;$('dlgS').textContent=thDate(k)+(h!=null?' · กะ '+pad(h)+':00':' · ไม่มีกะในตาราง');
+  $('dIn').value=hm(r.in);$('dOut').value=hm(r.out);$('dNote').value=r.note||'';$('dlg').showModal();
+}
+$('dlgF').addEventListener('submit',async e=>{
+  if(e.submitter&&e.submitter.value!=='save')return;
+  const k=S.day,h=startOf(codeOf(editId,k));
+  const toT=(v,ref)=>{if(!v)return null;const [a,b]=v.split(':').map(Number);const d=parseKey(k);d.setHours(a,b,0,0);let t=d.getTime();if(ref!=null&&t<ref)t+=864e5;return t};
+  const base=h!=null?shiftStart(k,h)-4*36e5:null;
+  const tin=toT($('dIn').value,base);const tout=toT($('dOut').value,tin??base);
+  writeRec(k,editId,{in:tin,out:tout,note:$('dNote').value.trim(),via:'manual'}).catch(()=>{});
+});
+
+/* ---------- events ---------- */
+$('kShifts').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;S.kGroup=b.dataset.g;$('q').value='';renderKiosk()});
+$('tiles').addEventListener('click',e=>{const b=e.target.closest('.tile');if(b)pick(b.dataset.id)});
+$('q').addEventListener('input',renderKiosk);
+$('q').addEventListener('keydown',e=>{if(e.key==='Enter'){const s=findStaff($('q').value);if(s)pick(s.id);else{const t=$('tiles').querySelectorAll('.tile');if(t.length===1)pick(t[0].dataset.id);else showPick('<div class="res late">ไม่พบ “'+esc($('q').value)+'” ลองพิมพ์ชื่อเล่นหรือรหัส 8 หลัก</div>')}}});
+$('day').addEventListener('change',()=>{if($('day').value){S.day=$('day').value;prune();renderOffice()}});
+$('toToday').onclick=()=>{S.day=key(new Date());$('day').value=S.day;prune();renderOffice()};
+$('grace').addEventListener('change',async()=>{const v=Math.max(0,Math.min(60,+$('grace').value||0));S.grace=v;renderAll();if(S.mode==='db')S.db.doc('config/settings').set({grace:v}).catch(()=>{});else lsSet(LS+'grace',v)});
+$('chips').addEventListener('click',e=>{const b=e.target.closest('button');if(b){S.filter=b.dataset.f;renderOffice()}});
+$('list').addEventListener('click',e=>{const b=e.target.closest('[data-edit]');if(b)openEdit(b.dataset.edit)});
+$('audit').addEventListener('change',e=>{const t=e.target,id=t.dataset.abs||t.dataset.absn;if(!id)return;const r=rows(S.day)[id]||{};const abs={...(r.abs||{})};if(t.dataset.abs)abs.reason=t.value;else abs.note=t.value.trim();abs.at=Date.now();writeRec(S.day,id,{abs}).then(()=>{t.blur()}).catch(()=>{})});
+$('loadMon').onclick=loadMonth;
+$('copyCsv').onclick=async()=>{const list=dayList(S.day,Date.now()).filter(o=>o.plan||o.in);const csv=['วันที่,รหัส,ชื่อเล่น,ชื่อ,ตำแหน่ง,กลุ่ม,กะ,เข้า,ออก,สาย(นาที),สถานะ,เหตุผล'].concat(list.map(o=>[S.day,o.s.id,o.s.nick,o.s.name,o.s.pos,posGroup(o.s.pos),o.code,hm(o.in),hm(o.out),o.isLate?o.late:'',o.tag[1],(o.r.abs||{}).reason||''].map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(','))).join('\n');try{await navigator.clipboard.writeText(csv);$('copied').textContent='คัดลอกแล้ว วางใน Excel/Google Sheets ได้เลย'}catch(e){$('copied').textContent='คัดลอกไม่ได้ในหน้านี้'}};
+$('impBtn').onclick=async()=>{const m=$('impMon').value,list=parseRoster($('impTxt').value);if(!m){$('impMsg').textContent='เลือกเดือนก่อน';return}if(!list.length){$('impMsg').textContent='ไม่พบแถวพนักงาน ตรวจว่าคัดลอกตั้งแต่คอลัมน์ ลำดับ';return}
+  S.rosters[m]=list;try{if(S.mode==='db')await S.db.doc('config/roster-'+m).set({month:m,staff:list,at:Date.now()});else lsSet(LS+'roster-'+m,list);$('impMsg').textContent='บันทึกตาราง '+m+' แล้ว '+list.length+' คน';$('impTxt').value=''}catch(e){$('impMsg').textContent='บันทึกไม่สำเร็จ: '+(e.code||e)}rosterInfo();prune();renderAll()};
+function rosterInfo(){$('rosterInfo').textContent='ตารางที่มีในระบบ: '+Object.keys(S.rosters).sort().map(m=>m+' ('+S.rosters[m].length+' คน)').join(', ')}
+function route(){const k=location.hash==='#kiosk';$('kiosk').hidden=!k;$('office').hidden=k;$('navK').toggleAttribute('aria-current',k);$('navO').toggleAttribute('aria-current',!k);if(k){$('navK').setAttribute('aria-current','page');setTimeout(()=>$('q').focus(),50)}else $('navO').setAttribute('aria-current','page')}
+window.addEventListener('hashchange',route);
+
+/* ---------- start ---------- */
+async function start(db){
+  if(db){S.db=db;S.mode='db';$('mode').textContent='บันทึกในฐานข้อมูลออนไลน์ (Supabase) · ทุกเครื่องเห็นข้อมูลเดียวกัน';banner('');
+    try{const st=await db.doc('config/settings').get();if(st.exists&&st.data().grace!=null)S.grace=st.data().grace}catch(e){}
+    try{const q=await db.collection('config').get();for(const d of q.docs){const v=d.data();if(v&&v.month&&Array.isArray(v.staff))S.rosters[v.month]=v.staff}}catch(e){}
+  }else{S.mode='local';$('mode').textContent='โหมดเครื่องเดียว';banner('เชื่อมต่อฐานข้อมูลออนไลน์ไม่ได้ ข้อมูลจะถูกเก็บในเบราว์เซอร์เครื่องนี้เท่านั้น');
+    const g=lsGet(LS+'grace');if(g!=null)S.grace=g;for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);const m=/^cfw-att-roster-(\d{4}-\d{2})$/.exec(k);if(m)S.rosters[m[1]]=lsGet(k)}}
+  for(const k of Object.keys(S.subs)){S.subs[k]();delete S.subs[k]}
+  S.days={};
+  $('grace').value=S.grace;rosterInfo();prune();renderAll();
+}
+$('day').value=S.day;$('mon').value=S.day.slice(0,7);$('impMon').value=S.day.slice(0,7);$('grace').value=S.grace;
+route();rosterInfo();renderRecent();renderAll();
+async function login(code){API.code=code;try{await call({op:'ping'});try{localStorage.setItem('cfw-code',code)}catch(e){}$('gate').hidden=true;start(apiDb);return true}catch(e){$('gate').hidden=false;$('gateM').textContent=e.code==='auth'?(code?'รหัสไม่ถูกต้อง':''):'เชื่อมต่อเซิร์ฟเวอร์ไม่ได้: '+e.message;return false}}
+$('gateF').addEventListener('submit',e=>{e.preventDefault();login($('gateC').value.trim())});
+login(API.code);
+setInterval(()=>{renderKiosk();if(!document.querySelector('dialog[open]'))renderOffice()},20000);
+setInterval(()=>{const n=new Date();$('clock').textContent=pad(n.getHours())+':'+pad(n.getMinutes())},1000);
+}
+
+</script>
+</body>
+</html>
