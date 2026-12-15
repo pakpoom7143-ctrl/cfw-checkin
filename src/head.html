@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CFW Fulfilment เช็คอินตามกะ</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;700&family=Inter:wght@400;500;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0c0c0c);--ink:light-dark(#0c0c0c,#f2f2f2);--mute:light-dark(#5d5d5d,#a3a3a3);--line:light-dark(#e2e2e2,#2a2a2a);--soft:light-dark(#f4f4f4,#171717);--mint:light-dark(#b8f5d0,#123d27);--mintInk:light-dark(#0c0c0c,#b8f5d0);--red:light-dark(#c62828,#ff7a7a);--redBg:light-dark(#fde7e7,#3a1616);--amber:light-dark(#8a5a00,#ffcf70);--amberBg:light-dark(#fff2d6,#3a2c0c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,"IBM Plex Sans Thai",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,.num{font-family:"Space Grotesk","IBM Plex Sans Thai",sans-serif;line-height:1.1;margin:0}
+.scroll{overflow-x:auto}
+button,input,select,textarea{font:inherit;font-size:16px;color:inherit}
+button{cursor:pointer;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--bg);padding:0 16px}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,a:focus-visible{outline:3px solid #2f9e64;outline-offset:2px}
+input,select,textarea{min-height:44px;border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:8px 12px}
+header{background:#0c0c0c;color:#fff;padding:12px 20px;display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;justify-content:space-between}
+header h1{font-size:20px}
+header small{color:#b8f5d0;display:block;font-size:13px}
+nav{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+nav select{min-height:44px;background:#1c1c1c;color:#fff;border-color:#333}
+nav button{background:transparent;color:#bbb;border-color:#333}
+nav a[hidden],nav select[hidden]{display:none}
+.bars{display:flex;align-items:center;gap:8px}.bars i{display:block;height:8px;border-radius:9px;background:#2f9e64;min-width:2px}.bars span{font-size:13px;color:var(--mute);white-space:nowrap}
+.setup input{width:100%;min-height:40px;font-size:15px}.setup td{padding:6px 4px}.setup input[type=checkbox]{width:22px;height:22px;min-height:0}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}.grid2 label{display:flex;flex-direction:column;font-size:13px;color:var(--mute);gap:4px}
+.pri{background:#0c0c0c;color:#b8f5d0;border:0}
+#geoNote{font-size:14px}
+nav a{color:#fff;text-decoration:none;padding:10px 16px;border-radius:999px;border:1px solid #333;min-height:44px;display:flex;align-items:center}
+nav a[aria-current=page]{background:#b8f5d0;color:#0c0c0c;border-color:#b8f5d0}
+#banner{padding:8px 20px;font-size:14px;background:var(--amberBg);color:var(--amber)}
+#banner:empty{display:none}
+main{max-width:1240px;margin:0 auto;padding:0 16px 48px}
+.view[hidden]{display:none!important}
+/* kiosk */
+#kiosk{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);min-height:calc(100vh - 70px)}
+.kL{background:var(--mint);color:var(--mintInk);padding:28px clamp(16px,3vw,40px)}
+.kR{padding:28px clamp(16px,3vw,40px);display:flex;flex-direction:column;gap:16px}
+.clock{font-size:clamp(56px,9vw,104px);font-weight:700;letter-spacing:-.02em}
+.date{font-size:18px;margin:4px 0 20px}
+#q{width:100%;font-size:20px;min-height:56px;border:2px solid #0c0c0c;background:#fff;color:#0c0c0c}
+.shiftBtns{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:16px 0 12px}
+.shiftBtns button{min-height:64px;font-size:18px;font-weight:700;border:2px solid currentColor;background:transparent;color:inherit;line-height:1.15}
+.shiftBtns button span{display:block;font-size:13px;font-weight:400}
+.shiftBtns button[aria-pressed=true]{background:var(--mintInk);color:var(--mint)}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:8px}
+.tile{min-height:68px;text-align:left;border:1px solid #0c0c0c33;background:#ffffffcc;color:#0c0c0c;padding:8px 10px;display:flex;flex-direction:column;justify-content:center;line-height:1.2}
+.tile b{font-size:17px}.tile i{font-style:normal;font-size:13px;color:#444}
+.tile.in{background:#0c0c0c;color:#b8f5d0}.tile.in i{color:#b8f5d0}
+.tile.out{opacity:.5}
+.hint{font-size:14px;color:var(--mute)}
+.kL .hint{color:inherit;opacity:.75}
+.card{border:1px solid var(--line);border-radius:16px;padding:20px}
+#pick{min-height:320px;display:flex;flex-direction:column;justify-content:center;gap:10px}
+#pick .who{font-size:clamp(30px,4vw,44px)}
+#pick .big{min-height:88px;font-size:26px;font-weight:700;border:0;background:#0c0c0c;color:#b8f5d0;border-radius:14px}
+#pick .big.out{background:var(--ink);color:var(--bg)}
+.res{font-size:22px;font-weight:700;padding:14px 16px;border-radius:12px}
+.res.ok{background:var(--mint);color:var(--mintInk)}.res.late{background:var(--redBg);color:var(--red)}.res.info{background:var(--soft)}
+#recent{list-style:none;margin:0;padding:0;font-size:15px}
+#recent li{display:flex;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}
+/* office */
+.bar{display:flex;flex-wrap:wrap;gap:12px;align-items:end;padding:20px 0}
+.bar label{display:flex;flex-direction:column;font-size:13px;color:var(--mute);gap:4px}
+.kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:0;border:1px solid var(--line);border-radius:16px;overflow:hidden}
+.kpi{padding:16px 18px;border-right:1px solid var(--line)}
+.kpi:last-child{border-right:0}
+.kpi .num{font-size:44px;font-weight:700}
+.kpi.hl{background:var(--mint);color:var(--mintInk)}
+.kpi.bad .num{color:var(--red)}
+.kpi p{margin:4px 0 0;font-size:14px}
+h2{font-size:28px;margin:36px 0 6px}
+.sub{color:var(--mute);margin:0 0 14px;font-size:15px}
+.shifts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.shift{border:1px solid var(--line);border-radius:16px;overflow:hidden}
+.shift h3{font-size:20px;padding:14px 16px 2px}
+.shift .t{padding:0 16px 10px;color:var(--mute);font-size:14px}
+.prog{height:10px;background:var(--soft);margin:0 16px 12px;border-radius:99px;overflow:hidden}
+.prog i{display:block;height:100%;background:#2f9e64}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:middle}
+th{font-size:13px;font-weight:500;color:var(--mute)}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+.pst tr:last-child td{font-weight:700;border-bottom:0;background:var(--soft)}
+.diff{color:var(--red);font-weight:700}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
+.chips button{min-height:40px;border-radius:999px;font-size:14px}
+.chips button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.tag{display:inline-block;padding:2px 10px;border-radius:999px;font-size:13px;white-space:nowrap}
+.tag.ok{background:var(--mint);color:var(--mintInk)}.tag.late,.tag.abs{background:var(--redBg);color:var(--red)}.tag.wait{background:var(--soft);color:var(--mute)}.tag.miss{background:var(--amberBg);color:var(--amber)}.tag.ex{background:var(--soft);color:var(--ink)}
+td button{min-height:36px;padding:0 10px;font-size:14px}
+.audit td select,.audit td input{min-height:40px;font-size:15px;width:100%}
+details{border:1px solid var(--line);border-radius:16px;padding:12px 16px;margin-top:16px}
+summary{cursor:pointer;font-weight:700;min-height:32px}
+textarea{width:100%;min-height:140px;font-size:13px}
+dialog{border:1px solid var(--line);border-radius:16px;background:var(--bg);color:var(--ink);max-width:420px;width:calc(100% - 32px)}
+dialog::backdrop{background:#0008}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:end}
+.row label{display:flex;flex-direction:column;font-size:13px;color:var(--mute);gap:4px;flex:1}
+.note{font-size:13px;color:var(--mute)}
+@media(max-width:900px){#kiosk{grid-template-columns:minmax(0,1fr)}.shifts{grid-template-columns:minmax(0,1fr)}.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.kpi{border-bottom:1px solid var(--line)}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+#gate[hidden]{display:none!important}
+</style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script></head>
+<body>
+<header>
+  <div><h1 id="appTitle">Fulfilment CFW · ลงเวลาตามกะ</h1><small id="mode">กำลังเชื่อมต่อ…</small></div>
+  <nav>
+    <select id="brSel" aria-label="เลือกสาขา" hidden></select>
+    <a href="#kiosk" id="navK">จุดลงเวลา</a><a href="#office" id="navO">Back-office</a><a href="#monitor" id="navM">Monitor</a><a href="#setup" id="navS" hidden>Setup</a>
+    <button id="logout">ออกจากระบบ</button>
+  </nav>
+</header>
+<div id="banner"></div>
+<div id="gate" hidden style="position:fixed;inset:0;background:var(--bg);z-index:50;display:grid;place-items:center;padding:16px">
+  <form id="gateF" style="max-width:360px;width:100%;display:flex;flex-direction:column;gap:12px">
+    <h2 style="margin:0">ลงเวลาตามกะ</h2><p class="sub" style="margin:0">HO ใช้รหัสเข้าใช้หลัก · สาขาใช้ PIN หัวหน้าสาขา หรือ PIN จุดลงเวลา</p>
+    <input id="gateC" type="password" autocomplete="current-password" placeholder="รหัสเข้าใช้ / PIN" required>
+    <button class="pri">เข้าใช้งาน</button><p class="note" id="gateM"></p>
+  </form>
+</div>
+
+<section id="kiosk" class="view" hidden>
+  <div class="kL">
+    <div class="clock num" id="clock">--:--</div>
+    <div class="date" id="today"></div>
+    <label for="q" class="hint">สแกนบัตร / พิมพ์รหัสพนักงาน หรือชื่อเล่น แล้วกด Enter</label>
+    <input id="q" autocomplete="off" inputmode="search" placeholder="เช่น 20287918 หรือ จิ๊บ">
+    <div class="shiftBtns" id="kShifts"></div>
+    <div class="tiles" id="tiles"></div>
+    <p class="hint" id="tileHint"></p>
+  </div>
+  <div class="kR">
+    <div class="card" id="pick"><p class="hint">แตะชื่อตัวเองทางซ้าย หรือสแกนบัตร เพื่อลงเวลาเข้า/ออกงาน</p></div>
+    <p id="geoNote" class="hint"></p>
+    <div><h3>ลงเวลาล่าสุด</h3><ul id="recent"></ul></div>
+  </div>
+</section>
+
+<main id="office" class="view" hidden>
+  <div class="bar">
+    <label>วันที่ (ตามตารางกะ)<input type="date" id="day"></label>
+    <button id="toToday">วันนี้</button>
+    <button id="copyCsv">คัดลอก CSV ของวันนี้</button>
+    <span class="note" id="copied"></span>
+  </div>
+  <div class="kpis" id="kpis"></div>
+  <h2>Plan · Show · Diff ตามกะ</h2>
+  <p class="sub">Plan = คนที่มีกะในตาราง, Show = เช็คอินแล้ว, Diff = ยังขาด</p>
+  <div class="shifts" id="shifts"></div>
+  <h2>รายชื่อพนักงานและเวลาทำงาน</h2>
+  <p class="sub" id="listSub"></p>
+  <div class="chips" id="chips"></div>
+  <div class="scroll"><table class="stack" id="list"></table></div>
+  <h2>Audit คนไม่มาทำงาน</h2>
+  <p class="sub">คนที่มีกะแต่ไม่เช็คอินเมื่อเลยเวลาเริ่มกะ ระบุเหตุผลเพื่อเก็บเป็นประวัติ</p>
+  <div class="scroll"><table class="stack audit" id="audit"></table></div>
+  <h2>สรุปรายคนทั้งเดือน</h2>
+  <p class="sub">นับวันที่มาสายและขาดงานของแต่ละคน</p>
+  <div class="row"><label>เดือน<input type="month" id="mon"></label><button id="loadMon">ดึงสรุป</button></div>
+  <div class="scroll" style="margin-top:12px"><table class="stack" id="monT"></table></div>
+  <details id="impBox" open>
+    <summary>ตารางกะของสาขา (อัปโหลดไฟล์ Excel)</summary>
+    <div class="row" style="margin:10px 0"><label>อัปโหลดให้สาขา<select id="impBr"></select></label><label>เดือนของตาราง<input type="month" id="impMon"></label></div>
+    <label id="drop" for="impFile" style="display:block;border:2px dashed var(--line);border-radius:14px;padding:24px;text-align:center;cursor:pointer">
+      <b>ลากไฟล์ตารางกะ (.xlsx) มาวางที่นี่</b><br><span class="note">หรือคลิกเพื่อเลือกไฟล์ · ระบบอ่านรหัส ชื่อ ชื่อเล่น ตำแหน่ง และรหัสกะรายวัน (ไม่เก็บเบอร์โทร)</span>
+      <input type="file" id="impFile" accept=".xlsx,.xls,.xlsm,.csv" hidden>
+    </label>
+    <div class="row" id="impSheetRow" hidden style="margin-top:10px"><label>เลือกชีต (เดือน)<select id="impSheet"></select></label></div>
+    <details style="border:0;padding:0;margin-top:10px"><summary class="note" style="font-weight:400">หรือคัดลอกแถวจาก Excel มาวาง</summary>
+    <textarea id="impTxt" placeholder="เลือกแถวพนักงานตั้งแต่คอลัมน์ ลำดับ ถึงวันสุดท้ายของเดือน คัดลอก แล้ววางที่นี่"></textarea></details>
+    <p class="note" id="impPrev"></p>
+    <div class="row"><button id="impBtn" class="pri">บันทึกตารางกะ</button><span class="note" id="impMsg"></span></div>
+    <p class="note">รหัสกะ: ตัวเลข = ชั่วโมงเริ่มงาน (เช่น 5 = 05:00) · W5 = ทำงานวันหยุดกะ 5 · F = วันหยุด · C = หยุดประเพณี · V = พักร้อน · S/ลา = ลา</p>
+    <p class="note" id="rosterInfo"></p>
+  </details>
+</main>
+
+<main id="monitor" class="view" hidden>
+  <div class="bar">
+    <label>วันที่<input type="date" id="mDay"></label>
+    <label id="mBrL">สาขา<select id="mBr"></select></label>
+    <button id="mLoad">รีเฟรช</button><span class="note" id="mMsg"></span>
+  </div>
+  <div class="kpis" id="mKpis"></div>
+  <section id="mBranchBox"><h2>สรุปรายสาขา</h2><p class="sub" id="mBrSub"></p>
+  <div class="scroll"><table class="stack" id="mBranches"></table></div></section>
+  <h2>สรุปรายวันทั้งเดือน</h2><p class="sub" id="mDaySub"></p>
+  <div class="scroll"><table class="stack" id="mDays"></table></div>
+  <p class="note" style="margin-top:12px">ชั่วโมงทำงานเฉลี่ย = เวลาออก ลบ เวลาเข้า เฉลี่ยต่อคน นับเฉพาะคนที่ลงเวลาครบทั้งเข้าและออก</p>
+</main>
+
+<main id="setup" class="view setup" hidden>
+  <h2>ตั้งค่าทั่วไป</h2>
+  <div class="grid2">
+    <label>ชื่อบนหัวเว็บ<input id="sTitle"></label>
+    <label>อนุโลมสาย (นาที)<input id="sGrace" type="number" min="0" max="120"></label>
+    <label>ชั่วโมงต่อกะ<input id="sLen" type="number" min="1" max="16"></label>
+  </div>
+  <h3 style="margin-top:20px">กลุ่มกะ (ตามชั่วโมงเริ่มงาน)</h3>
+  <div class="scroll"><table id="sGroups"></table></div>
+  <h3 style="margin-top:20px">กลุ่มตำแหน่ง (จับคู่จากคำในช่องตำแหน่งของตารางกะ คำที่ยาวกว่าจะถูกเลือกก่อน ใส่ * = ที่เหลือทั้งหมด)</h3>
+  <div class="scroll"><table id="sPos"></table></div>
+  <div class="row" style="margin-top:8px"><button id="sPosAdd">+ เพิ่มตำแหน่ง</button></div>
+  <div class="row" style="margin-top:16px"><button class="pri" id="sSave">บันทึกตั้งค่าทั่วไป</button><span class="note" id="sMsg"></span></div>
+
+  <h2>สาขา</h2>
+  <p class="sub">รหัสสาขาใช้ตัวอักษรอังกฤษเล็ก/ตัวเลข/ขีด (เช่น cfw, bkk-01) ตั้งแล้วไม่ควรเปลี่ยน · พิกัดกด "ใช้ตำแหน่งนี้" ขณะยืนอยู่ที่สาขา หรือคัดลอกจาก Google Maps · เปิด "จำกัดพื้นที่" แล้วจะเช็คอินได้เฉพาะในรัศมีที่กำหนด</p>
+  <div class="scroll"><table class="stack" id="sBr"></table></div>
+  <div class="row" style="margin-top:8px"><button id="sBrAdd">+ เพิ่มสาขา</button></div>
+  <div class="row" style="margin-top:16px"><button class="pri" id="sBrSave">บันทึกสาขา</button><span class="note" id="sBrMsg"></span></div>
+</main>
+
+<dialog id="dlg"><form method="dialog" id="dlgF">
+  <h3 id="dlgT"></h3><p class="note" id="dlgS"></p>
+  <div class="row"><label>เวลาเข้า<input type="time" id="dIn"></label><label>เวลาออก<input type="time" id="dOut"></label></div>
+  <div class="row" style="margin-top:10px"><label>หมายเหตุ<input id="dNote" placeholder="เช่น ลืมสแกน"></label></div>
+  <div class="row" style="margin-top:16px;justify-content:flex-end"><button value="cancel">ยกเลิก</button><button id="dSave" value="save" class="pri">บันทึก</button></div>
+</form></dialog>

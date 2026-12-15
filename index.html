@@ -163,12 +163,18 @@ dialog::backdrop{background:#0008}
   <p class="sub">นับวันที่มาสายและขาดงานของแต่ละคน</p>
   <div class="row"><label>เดือน<input type="month" id="mon"></label><button id="loadMon">ดึงสรุป</button></div>
   <div class="scroll" style="margin-top:12px"><table class="stack" id="monT"></table></div>
-  <details id="impBox">
-    <summary>ตารางกะของสาขา (นำเข้าจาก Excel)</summary>
-    <p class="note">เปิดไฟล์ตารางกะ เลือกแถวพนักงานตั้งแต่คอลัมน์ ลำดับ ถึงวันสุดท้ายของเดือน คัดลอก แล้ววางด้านล่าง ระบบอ่านรหัส ชื่อ ชื่อเล่น ตำแหน่ง และรหัสกะรายวัน (ไม่เก็บเบอร์โทร)</p>
-    <div class="row"><label>เดือนของตาราง<input type="month" id="impMon"></label></div>
-    <textarea id="impTxt" placeholder="วางข้อมูลจาก Excel ที่นี่"></textarea>
-    <div class="row"><button id="impBtn">ตรวจและบันทึกตาราง</button><span class="note" id="impMsg"></span></div>
+  <details id="impBox" open>
+    <summary>ตารางกะของสาขา (อัปโหลดไฟล์ Excel)</summary>
+    <div class="row" style="margin:10px 0"><label>อัปโหลดให้สาขา<select id="impBr"></select></label><label>เดือนของตาราง<input type="month" id="impMon"></label></div>
+    <label id="drop" for="impFile" style="display:block;border:2px dashed var(--line);border-radius:14px;padding:24px;text-align:center;cursor:pointer">
+      <b>ลากไฟล์ตารางกะ (.xlsx) มาวางที่นี่</b><br><span class="note">หรือคลิกเพื่อเลือกไฟล์ · ระบบอ่านรหัส ชื่อ ชื่อเล่น ตำแหน่ง และรหัสกะรายวัน (ไม่เก็บเบอร์โทร)</span>
+      <input type="file" id="impFile" accept=".xlsx,.xls,.xlsm,.csv" hidden>
+    </label>
+    <div class="row" id="impSheetRow" hidden style="margin-top:10px"><label>เลือกชีต (เดือน)<select id="impSheet"></select></label></div>
+    <details style="border:0;padding:0;margin-top:10px"><summary class="note" style="font-weight:400">หรือคัดลอกแถวจาก Excel มาวาง</summary>
+    <textarea id="impTxt" placeholder="เลือกแถวพนักงานตั้งแต่คอลัมน์ ลำดับ ถึงวันสุดท้ายของเดือน คัดลอก แล้ววางที่นี่"></textarea></details>
+    <p class="note" id="impPrev"></p>
+    <div class="row"><button id="impBtn" class="pri">บันทึกตารางกะ</button><span class="note" id="impMsg"></span></div>
     <p class="note">รหัสกะ: ตัวเลข = ชั่วโมงเริ่มงาน (เช่น 5 = 05:00) · W5 = ทำงานวันหยุดกะ 5 · F = วันหยุด · C = หยุดประเพณี · V = พักร้อน · S/ลา = ลา</p>
     <p class="note" id="rosterInfo"></p>
   </details>
@@ -504,8 +510,8 @@ function route(){
   if(v==='office')renderOffice();
 }
 window.addEventListener('hashchange',route);
-function fillBrSel(){const o=S.branches.map(b=>`<option value="${esc(b.id)}">${esc(b.name||b.id)}</option>`).join('');$('brSel').innerHTML=o;$('brSel').value=S.branch||'';$('mBr').innerHTML='<option value="*">ทุกสาขา</option>'+o;$('mBrL').hidden=S.role!=='admin'}
-function setBranch(b){S.branch=b;try{localStorage.setItem('cfw-branch',b)}catch(e){}$('brSel').value=b;for(const kk of Object.keys(S.subs)){S.subs[kk].stop();delete S.subs[kk]}prune();rosterInfo();renderLive()}
+function fillBrSel(){const o=S.branches.map(b=>`<option value="${esc(b.id)}">${esc(b.name||b.id)}</option>`).join('');$('impBr').innerHTML=o;$('impBr').disabled=S.role!=='admin';$('brSel').innerHTML=o;$('brSel').value=S.branch||'';$('mBr').innerHTML='<option value="*">ทุกสาขา</option>'+o;$('mBrL').hidden=S.role!=='admin'}
+function setBranch(b){S.branch=b;$('impBr').value=b;try{localStorage.setItem('cfw-branch',b)}catch(e){}$('brSel').value=b;for(const kk of Object.keys(S.subs)){S.subs[kk].stop();delete S.subs[kk]}prune();rosterInfo();renderLive()}
 function applyCfg(){$('appTitle').textContent=C().title||DEF.title;document.title=C().title||DEF.title}
 
 /* ---------- events ---------- */
@@ -520,8 +526,32 @@ $('list').addEventListener('click',e=>{const b=e.target.closest('[data-edit]');i
 $('audit').addEventListener('change',e=>{const t=e.target,id=t.dataset.abs||t.dataset.absn;if(!id)return;const r=rows(S.branch,S.day)[id]||{};const abs={...(r.abs||{})};if(t.dataset.abs)abs.reason=t.value;else abs.note=t.value.trim();abs.at=Date.now();writeRec(S.branch,S.day,id,{abs}).then(()=>t.blur()).catch(()=>{})});
 $('loadMon').onclick=loadMonth;
 $('copyCsv').onclick=async()=>{const list=dayList(S.branch,S.day,Date.now()).filter(o=>o.plan||o.in);const csv=['สาขา,วันที่,รหัส,ชื่อเล่น,ชื่อ,ตำแหน่ง,กลุ่ม,กะ,เข้า,ออก,ชม.ทำงาน,สาย(นาที),สถานะ,เหตุผล'].concat(list.map(o=>[brName(S.branch),S.day,o.s.id,o.s.nick,o.s.name,o.s.pos,o.pos,o.code,hm(o.in),hm(o.out),o.work!=null?dur(o.work):'',o.isLate?o.late:'',o.tag[1],(o.r.abs||{}).reason||''].map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(','))).join('\n');try{await navigator.clipboard.writeText(csv);$('copied').textContent='คัดลอกแล้ว วางใน Excel/Google Sheets ได้เลย'}catch(e){$('copied').textContent='คัดลอกไม่ได้ในเบราว์เซอร์นี้'}};
-$('impBtn').onclick=async()=>{const m=$('impMon').value,list=parseRoster($('impTxt').value),b=S.branch;if(!m){$('impMsg').textContent='เลือกเดือนก่อน';return}if(!list.length){$('impMsg').textContent='ไม่พบแถวพนักงาน ตรวจว่าคัดลอกตั้งแต่คอลัมน์ ลำดับ';return}
-  try{await call({op:'set',path:P.roster(b,m),data:{month:m,branch:b,staff:list,at:Date.now()}});const a=list.slice();a.__db=1;S.rosters[b+'|'+m]=a;$('impMsg').textContent='บันทึกตาราง '+m+' ของ '+brName(b)+' แล้ว '+list.length+' คน';$('impTxt').value=''}catch(e){$('impMsg').textContent='บันทึกไม่สำเร็จ: '+e.message}rosterInfo();renderLive()};
+/* --- อัปโหลดไฟล์ Excel --- */
+const IMP={rows:null,wb:null};
+const TH_MON_KEYS=[['ม.ค','มกรา'],['ก.พ','กุมภา'],['มี.ค','มีนา'],['เม.ย','เมษา'],['พ.ค','พฤษภา'],['มิ.ย','มิถุนา'],['ก.ค','กรกฎา'],['ส.ค','สิงหา'],['ก.ย','กันยา'],['ต.ค','ตุลา'],['พ.ย','พฤศจิ'],['ธ.ค','ธันวา']];
+function loadXlsx(){if(window.XLSX)return Promise.resolve();return new Promise((ok,no)=>{const sc=document.createElement('script');sc.src='/vendor/xlsx.full.min.js';sc.onload=ok;sc.onerror=()=>no(new Error('โหลดตัวอ่าน Excel ไม่ได้ ตรวจอินเทอร์เน็ต'));document.head.appendChild(sc)})}
+function sheetRows(name){const ws=IMP.wb.Sheets[name];return XLSX.utils.sheet_to_json(ws,{header:1,raw:false,defval:''}).map(r=>r.map(v=>String(v??'').trim()))}
+function guessMonth(name,rows){const txt=name+' '+rows.slice(0,3).flat().join(' ');let mi=-1;TH_MON_KEYS.forEach((ks,i)=>{if(ks.some(k=>txt.includes(k)))mi=i});if(mi<0){const m=/(\d{1,2})[\/-](\d{4})/.exec(name);if(m)mi=+m[1]-1}
+  let y=new Date().getFullYear();const ym=/(25\d\d|20\d\d)/.exec(txt);if(ym){y=+ym[1];if(y>2400)y-=543}return mi<0?null:y+'-'+pad(mi+1)}
+function pickSheet(name){const rows=sheetRows(name);IMP.rows=parseRoster(rows.map(r=>r.join('\t')).join('\n'));const m=guessMonth(name,rows);if(m)$('impMon').value=m;
+  $('impPrev').textContent=IMP.rows.length?'อ่านได้ '+IMP.rows.length+' คน จากชีต "'+name+'" · เดือน '+($('impMon').value||'?')+' · ตรวจเดือนแล้วกด บันทึกตารางกะ':'ชีตนี้ไม่พบแถวพนักงาน (ต้องมีคอลัมน์ ลำดับ, รหัส, ชื่อ-สกุล, ชื่อเล่น, ตำแหน่ง, เบอร์, วันหยุด, วันที่ 1–31)'}
+async function readFile(f){if(!f)return;$('impMsg').textContent='';$('impPrev').textContent='กำลังอ่านไฟล์ '+f.name+'…';
+  try{await loadXlsx();const buf=await f.arrayBuffer();IMP.wb=XLSX.read(buf,{type:'array'});const names=IMP.wb.SheetNames;
+    // เลือกชีตของเดือนนี้ก่อน ถ้ามี
+    const cur=TH_MON_KEYS[new Date().getMonth()];const def=names.find(n=>cur.some(k=>n.includes(k)))||names[0];
+    $('impSheet').innerHTML=names.map(n=>`<option ${n===def?'selected':''}>${esc(n)}</option>`).join('');$('impSheetRow').hidden=names.length<2;pickSheet(def)}
+  catch(e){$('impPrev').textContent='อ่านไฟล์ไม่ได้: '+e.message}}
+$('impFile').addEventListener('change',e=>readFile(e.target.files[0]));
+$('impSheet').addEventListener('change',e=>pickSheet(e.target.value));
+$('impTxt').addEventListener('input',()=>{IMP.rows=null;const n=parseRoster($('impTxt').value).length;$('impPrev').textContent=n?'อ่านได้ '+n+' คน จากข้อความที่วาง':''});
+const drop=$('drop');['dragenter','dragover'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.style.borderColor='#2f9e64'}));['dragleave','drop'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.style.borderColor=''}));
+drop.addEventListener('drop',e=>readFile(e.dataTransfer.files[0]));
+$('impBtn').onclick=async()=>{const m=$('impMon').value,b=$('impBr').value||S.branch;const list=IMP.rows&&IMP.rows.length?IMP.rows:parseRoster($('impTxt').value);
+  if(!m){$('impMsg').textContent='เลือกเดือนก่อน';return}if(!list.length){$('impMsg').textContent='ยังไม่มีข้อมูล ลากไฟล์มาวางก่อน';return}
+  $('impBtn').disabled=true;
+  try{await call({op:'set',path:P.roster(b,m),data:{month:m,branch:b,staff:list,at:Date.now()}});const a=list.slice();a.__db=1;S.rosters[b+'|'+m]=a;$('impMsg').textContent='✓ บันทึกตารางกะ '+m+' ของ '+brName(b)+' แล้ว '+list.length+' คน';$('impTxt').value='';IMP.rows=null;$('impPrev').textContent=''}
+  catch(e){$('impMsg').textContent='บันทึกไม่สำเร็จ: '+e.message}
+  $('impBtn').disabled=false;rosterInfo();renderLive()};
 $('brSel').addEventListener('change',()=>setBranch($('brSel').value));
 $('mLoad').onclick=loadMonitor;$('mDay').addEventListener('change',loadMonitor);$('mBr').addEventListener('change',loadMonitor);
 $('mBranches').addEventListener('click',e=>{const a=e.target.closest('[data-br]');if(a)setBranch(a.dataset.br)});

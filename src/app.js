@@ -1,0 +1,361 @@
+{
+const $=id=>document.getElementById(id);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pad=n=>String(n).padStart(2,'0');
+const key=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const parseKey=k=>{const [y,m,d]=k.split('-').map(Number);return new Date(y,m-1,d)};
+const addDays=(k,n)=>{const d=parseKey(k);d.setDate(d.getDate()+n);return key(d)};
+const hm=t=>{if(t==null)return '';const d=new Date(t);return pad(d.getHours())+':'+pad(d.getMinutes())};
+const dur=min=>min==null||isNaN(min)?'-':Math.floor(min/60)+':'+pad(Math.round(min%60));
+const TH_DAYS=['อาทิตย์','จันทร์','อังคาร','พุธ','พฤหัสบดี','ศุกร์','เสาร์'];
+const TH_MON=['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'];
+const thDate=k=>{const d=parseKey(k);return 'วัน'+TH_DAYS[d.getDay()]+' '+d.getDate()+' '+TH_MON[d.getMonth()]+' '+(d.getFullYear()+543)};
+const shortDate=k=>{const d=parseKey(k);return TH_DAYS[d.getDay()].slice(0,2)+' '+d.getDate()};
+const REASONS=['','ลาป่วย','ลากิจ','พักร้อน','สลับกะ','ขาดไม่แจ้ง','อื่น ๆ'];
+const DEF={title:'Fulfilment CFW · ลงเวลาตามกะ',grace:5,len:9,
+  groups:[{id:'m',name:'กะเช้า',from:4,to:7},{id:'a',name:'กะกลาง / บ่าย',from:8,to:20},{id:'n',name:'กะดึก',from:21,to:3}],
+  positions:[{name:'Picker',kw:'picker'},{name:'Loader',kw:'loader'},{name:'Planner/Sup',kw:'ffm, sm_, supervisor - delivery, supervisor - operation'},{name:'Support',kw:'support'},{name:'อื่น ๆ',kw:'*'}]};
+const DEFAULT_ROSTER={'cfw|2026-12':__ROSTER__};
+const S={role:null,branch:null,branches:[],cfg:{...DEF},rosters:{...DEFAULT_ROSTER},days:{},subs:{},day:key(new Date()),filter:'all',kGroup:null,recent:[],clear:0,mon:null};
+
+/* ---------- settings helpers ---------- */
+const C=()=>S.cfg;
+const LEN=()=>+C().len||9;
+const GROUPS=()=>C().groups&&C().groups.length?C().groups:DEF.groups;
+const POSL=()=>C().positions&&C().positions.length?C().positions:DEF.positions;
+const POS=()=>POSL().map(p=>p.name);
+// จับคู่ตำแหน่ง: คำที่ยาวกว่า (เจาะจงกว่า) ชนะก่อน เช่น "Temporary-Picker (Loader)" => Loader
+function posGroup(p){p=String(p||'').toLowerCase();let best=null,bl=-1;for(const g of POSL())for(const w of String(g.kw||'').split(',').map(s=>s.trim().toLowerCase()).filter(Boolean)){if(w==='*'){if(bl<0){best=g.name;bl=0}}else if(p.includes(w)){const i=p.lastIndexOf(w);const sc=w.length+i/100;if(sc>bl){best=g.name;bl=sc}}}return best||POS()[POS().length-1]}
+const startOf=code=>{const m=/^W?(\d{1,2})$/.exec(String(code||'').trim());return m?+m[1]:null};
+const groupOf=h=>{if(h==null)return null;for(const g of GROUPS()){const f=+g.from,t=+g.to;if(f<=t?(h>=f&&h<=t):(h>=f||h<=t))return g.id}return GROUPS()[GROUPS().length-1].id};
+const gName=id=>(GROUPS().find(g=>g.id===id)||{}).name||'-';
+const brName=id=>(S.branches.find(b=>b.id===id)||{}).name||id;
+
+/* ---------- API ---------- */
+const API={code:''};try{API.code=localStorage.getItem('cfw-code')||''}catch(e){}
+async function call(body){const r=await fetch('/api/db',{method:'POST',headers:{'Content-Type':'application/json','x-access-code':API.code},body:JSON.stringify(body)});const j=await r.json().catch(()=>({}));if(!r.ok){const e=new Error(j.error||('HTTP '+r.status));e.status=r.status;e.code=j.code;throw e}return j}
+const P={att:(b,k)=>'b/'+b+'/att/'+k,roster:(b,m)=>'b/'+b+'/roster/'+m};
+
+/* ---------- roster & days ---------- */
+const rosterFor=(b,k)=>S.rosters[b+'|'+k.slice(0,7)]||null;
+async function loadRoster(b,m){const kk=b+'|'+m;if(S.rosters[kk]&&S.rosters[kk].__db)return;try{const j=await call({op:'get',path:P.roster(b,m)});if(j.exists&&Array.isArray(j.data.staff)){const a=j.data.staff.slice();a.__db=1;S.rosters[kk]=a}}catch(e){}}
+const codeOf=(b,id,k)=>{const r=rosterFor(b,k);if(!r)return '';const s=r.find(x=>x.id===id);return s?(s.d[+k.slice(8)-1]||''):''};
+const staffOf=b=>{const m=new Map();for(const kk of Object.keys(S.rosters).sort())if(kk.startsWith(b+'|'))for(const s of S.rosters[kk])m.set(s.id,s);return [...m.values()]};
+const staffById=(b,id)=>staffOf(b).find(s=>s.id===id);
+const shiftStart=(k,h)=>{const d=parseKey(k);d.setHours(h,0,0,0);return d.getTime()};
+const rows=(b,k)=>((S.days[b+'|'+k]||{}).rows)||{};
+
+function watch(b,k){const kk=b+'|'+k;if(S.subs[kk])return;let fails=0;
+  const tick=()=>{if(document.hidden)return;call({op:'get',path:P.att(b,k)}).then(j=>{if(fails>=2)banner('');fails=0;S.days[kk]=j.exists?j.data:{};renderLive()}).catch(e=>{if(e.status===401)return logout();if(++fails>=2)banner('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ ข้อมูลอาจไม่อัปเดต ('+e.message+')')})};
+  tick();const t=setInterval(tick,10000);S.subs[kk]={stop:()=>clearInterval(t),tick}}
+function prune(){if(!S.branch)return;const b=S.branch,t=key(new Date());const keep=new Set([t,addDays(t,-1),S.day,addDays(S.day,-1)].map(k=>b+'|'+k));
+  for(const kk of Object.keys(S.subs))if(!keep.has(kk)){S.subs[kk].stop();delete S.subs[kk]}
+  for(const kk of keep){const [bb,k]=kk.split('|');watch(bb,k)}
+  const ms=new Set([...keep].map(kk=>kk.split('|')[1].slice(0,7)));Promise.all([...ms].map(m=>loadRoster(b,m))).then(()=>{rosterInfo();renderLive()})}
+const refreshDay=(b,k)=>{const s=S.subs[b+'|'+k];if(s)s.tick()};
+async function writeRec(b,k,id,patch){try{await call({op:'merge',path:P.att(b,k),data:{date:k,m:k.slice(0,7),branch:b,rows:{[id]:patch}}});refreshDay(b,k)}catch(e){banner('บันทึกไม่สำเร็จ: '+e.message);throw e}}
+function banner(t){$('banner').textContent=t}
+
+/* ---------- status ---------- */
+function statusOf(b,s,k,now){
+  const code=codeOf(b,s.id,k),h=startOf(code),r=rows(b,k)[s.id]||{};
+  const o={s,code,h,g:groupOf(h),r,in:r.in,out:r.out,pos:posGroup(s.pos)};
+  if(r.in&&r.out)o.work=Math.min(Math.max(0,(r.out-r.in)/6e4),20*60);
+  if(h==null){
+    if(r.in){o.g=groupOf(new Date(r.in).getHours());o.tag=['ex','นอกตาราง'];o.unplanned=true}
+    else{o.off=true;o.tag=['wait',code||'ไม่มีกะ']}
+    return o;
+  }
+  o.st=shiftStart(k,h);o.en=o.st+LEN()*36e5;o.plan=true;
+  const g=(+C().grace||0)*6e4;
+  if(r.in){
+    o.late=Math.max(0,Math.round((r.in-o.st)/6e4));
+    if(r.in-o.st>g){o.isLate=true;o.tag=['late','สาย '+o.late+' นาที']}else o.tag=['ok','ตรงเวลา'];
+    if(r.out&&r.out<o.en-5*6e4)o.early=Math.round((o.en-r.out)/6e4);
+  }else if(r.abs&&r.abs.reason){o.isAbs=now>o.st+g;o.tag=['abs',r.abs.reason]}
+  else if(now<=o.st+g)o.tag=['wait','รอเข้างาน'];
+  else if(now<o.en){o.missing=true;o.tag=['miss','ยังไม่มา · เลย '+Math.round((now-o.st)/6e4)+' นาที']}
+  else{o.isAbs=true;o.tag=['abs','ขาดงาน']}
+  return o;
+}
+function dayList(b,k,now){
+  const ids=new Set((rosterFor(b,k)||[]).map(s=>s.id));for(const id of Object.keys(rows(b,k)))ids.add(id);
+  return [...ids].map(id=>staffById(b,id)||{id,name:id,nick:id,pos:''}).map(s=>statusOf(b,s,k,now));
+}
+function summarize(list){
+  const plan=list.filter(o=>o.plan),show=list.filter(o=>o.in),w=list.filter(o=>o.work!=null);
+  const byPos={};for(const p of POS())byPos[p]={plan:0,show:0};for(const o of list){const x=byPos[o.pos]||(byPos[o.pos]={plan:0,show:0});if(o.plan)x.plan++;if(o.in)x.show++}
+  return{plan:plan.length,show:show.length,late:list.filter(o=>o.isLate).length,abs:list.filter(o=>o.isAbs).length,miss:list.filter(o=>o.missing).length,out:list.filter(o=>o.out).length,avg:w.length?w.reduce((a,o)=>a+o.work,0)/w.length:null,wN:w.length,byPos};
+}
+
+/* ---------- geolocation ---------- */
+const curBranch=()=>S.branches.find(b=>b.id===S.branch)||null;
+function getGeo(){return new Promise((ok,no)=>{if(!navigator.geolocation)return no(new Error('อุปกรณ์นี้ไม่รองรับ GPS'));navigator.geolocation.getCurrentPosition(p=>ok({lat:p.coords.latitude,lng:p.coords.longitude,acc:p.coords.accuracy}),e=>no(new Error(e.code===1?'ยังไม่ได้อนุญาตให้เว็บใช้ตำแหน่ง':'หาตำแหน่งไม่ได้ ลองใหม่อีกครั้ง')),{enableHighAccuracy:true,timeout:12000,maximumAge:30000})})}
+function geoNote(){const b=curBranch();$('geoNote').textContent=b&&b.geo?'สาขานี้จำกัดพื้นที่เช็คอิน รัศมี '+(b.radius||200)+' ม. จากจุดที่ตั้งไว้ ระบบจะขอใช้ตำแหน่ง (GPS) ตอนลงเวลา':''}
+
+/* ---------- check in / out ---------- */
+function decide(id,now){
+  const b=S.branch,t=key(new Date(now)),y=addDays(t,-1),L=LEN();
+  const th=startOf(codeOf(b,id,t)),tst=th==null?null:shiftStart(t,th);
+  for(const k of [t,y]){const r=rows(b,k)[id];if(r&&r.in&&!r.out){const h=startOf(codeOf(b,id,k));const en=h==null?r.in+L*36e5:shiftStart(k,h)+L*36e5;if(now<en+3*36e5&&(k===t||tst==null||now<tst-2*36e5))return{act:'out',k,h}}}
+  for(const k of [t,y]){const h=startOf(codeOf(b,id,k));if(h==null)continue;const st=shiftStart(k,h);if(now>=st-4*36e5&&now<=st+L*36e5){const r=rows(b,k)[id];if(r&&r.in&&r.out)return{act:'done',k,h,r};return{act:'in',k,h}}}
+  return{act:'in',k:t,h:null};
+}
+function pick(id){
+  const b=S.branch,s=staffById(b,id);if(!s){showPick(`<div class="res late">ไม่พบรหัส/ชื่อ “${esc(id)}”</div>`);return}
+  const now=Date.now(),d=decide(id,now),L=LEN();
+  const sh=d.h==null?'ไม่มีกะในตารางวันนี้':'กะ '+pad(d.h)+':00–'+pad((d.h+L)%24)+':00'+(d.k!==key(new Date(now))?' (กะของเมื่อวาน)':'');
+  let body=`<p class="hint">${esc(s.pos)} · ${esc(s.id)}</p><h2 class="who">${esc(s.nick)} <span style="font-size:.5em;font-weight:400">${esc(s.name)}</span></h2><p>${esc(sh)}</p>`;
+  if(d.act==='done')body+=`<div class="res info">ลงเวลาครบแล้ว เข้า ${hm(d.r.in)} ออก ${hm(d.r.out)}</div><button id="bCancel">ปิด</button>`;
+  else body+=`<button class="big ${d.act==='out'?'out':''}" id="bAct">${d.act==='in'?'เข้างาน':'ออกงาน'} ${hm(now)}</button><button id="bCancel">ไม่ใช่ฉัน</button>`;
+  showPick(body);
+  $('bCancel').onclick=resetPick;
+  if($('bAct'))$('bAct').onclick=async()=>{
+    const btn=$('bAct');btn.disabled=true;const dd=decide(id,Date.now());let geo=null;
+    const br=curBranch();
+    if(br&&br.geo){btn.textContent='กำลังตรวจตำแหน่ง…';try{geo=await getGeo()}catch(e){showPick('<div class="res late">'+esc(e.message)+'</div>');return}}
+    let res;try{res=await call({op:'punch',branch:b,k:dd.k,emp:id,act:dd.act,geo})}catch(e){showPick(`<h2 class="who">${esc(s.nick)}</h2><div class="res late">${esc(e.message)}</div>`);refreshDay(b,dd.k);clearTimeout(S.clear);S.clear=setTimeout(resetPick,6000);return}
+    const t=res.t;let msg,cls='ok';
+    if(dd.act==='in'){const late=dd.h==null?0:Math.round((t-shiftStart(dd.k,dd.h))/6e4);if(dd.h==null){msg='เข้างาน '+hm(t)+' · ไม่มีกะในตาราง แจ้งหัวหน้า';cls='info'}else if(late>(+C().grace||0)){msg='เข้างาน '+hm(t)+' · สาย '+late+' นาที';cls='late'}else msg='เข้างาน '+hm(t)+' · ตรงเวลา'}
+    else msg='ออกงาน '+hm(t)+' · ขอบคุณครับ/ค่ะ';
+    showPick(`<h2 class="who">${esc(s.nick)}</h2><div class="res ${cls}">${esc(msg)}</div>`);
+    S.recent.unshift({n:s.nick,m:msg});S.recent=S.recent.slice(0,8);renderRecent();refreshDay(b,dd.k);
+    clearTimeout(S.clear);S.clear=setTimeout(resetPick,5000);
+  };
+  clearTimeout(S.clear);S.clear=setTimeout(resetPick,20000);
+}
+function showPick(h){$('pick').innerHTML=h}
+function resetPick(){showPick('<p class="hint">แตะชื่อตัวเองทางซ้าย หรือสแกนบัตร เพื่อลงเวลาเข้า/ออกงาน</p>');const q=$('q');q.value='';if(location.hash==='#kiosk')q.focus();renderKiosk()}
+function renderRecent(){$('recent').innerHTML=S.recent.map(x=>`<li><b>${esc(x.n)}</b><span>${esc(x.m)}</span></li>`).join('')||'<li class="hint">ยังไม่มี</li>'}
+function findStaff(q){q=q.trim();if(!q)return null;const a=staffOf(S.branch);return a.find(s=>s.id===q)||a.find(s=>s.nick===q)||null}
+
+/* ---------- kiosk ---------- */
+function curGroup(){const h=new Date().getHours();return groupOf(h>=21||h<3?21:h)}
+function renderKiosk(){
+  if(!S.branch)return;
+  const now=new Date();$('clock').textContent=pad(now.getHours())+':'+pad(now.getMinutes());$('today').textContent=thDate(key(now))+' · '+brName(S.branch);
+  const g=S.kGroup||curGroup();const GG=GROUPS();
+  $('kShifts').style.gridTemplateColumns='repeat('+GG.length+',minmax(0,1fr))';
+  $('kShifts').innerHTML=GG.map(x=>`<button data-g="${esc(x.id)}" aria-pressed="${x.id===g}">${esc(String(x.name).replace('กะ',''))}<span>เริ่ม ${pad(x.from)}:00–${pad(x.to)}:00</span></button>`).join('');
+  const gg=GG.find(x=>x.id===g);const night=gg&&+gg.from>+gg.to;
+  const k=(night&&now.getHours()<12)?addDays(key(now),-1):key(now);
+  const q=$('q').value.trim().toLowerCase();
+  let list=dayList(S.branch,k,now.getTime()).filter(o=>o.plan&&o.g===g);
+  if(q)list=staffOf(S.branch).filter(s=>s.nick.toLowerCase().includes(q)||s.id.toLowerCase().includes(q)||s.name.toLowerCase().includes(q)).map(s=>statusOf(S.branch,s,k,now.getTime()));
+  list.sort((a,b)=>(a.h??99)-(b.h??99)||a.s.nick.localeCompare(b.s.nick,'th'));
+  $('tiles').innerHTML=list.map(o=>`<button class="tile ${o.out?'out':o.in?'in':''}" data-id="${esc(o.s.id)}"><b>${esc(o.s.nick)}</b><i>${o.h!=null?pad(o.h)+':00':esc(o.code||'-')} · ${esc(o.pos)}${o.in?' · เข้า '+hm(o.in):''}</i></button>`).join('');
+  $('tileHint').textContent=q?'ผลค้นหาจากพนักงานทั้งหมดของสาขา':(list.length?'กะของ'+thDate(k)+' · '+list.length+' คน (สีดำ = เช็คอินแล้ว)':'ไม่มีพนักงานในกะนี้ หรือยังไม่มีตารางกะของเดือนนี้');
+  geoNote();
+}
+
+/* ---------- office ---------- */
+function renderOffice(){
+  if(!S.branch||S.role==='kiosk')return;
+  const ae=document.activeElement;if(ae&&ae.closest&&ae.closest('#office table'))return;
+  const now=Date.now(),k=S.day,b=S.branch,list=dayList(b,k,now),sm=summarize(list);
+  const pct=sm.plan?Math.round(list.filter(o=>o.plan&&o.in).length/sm.plan*100):0;
+  $('kpis').innerHTML=[
+    ['hl',sm.show+'<span style="font-size:.45em"> / '+sm.plan+'</span>','เช็คอินแล้ว · '+pct+'% ของแผน'],
+    [sm.late?'bad':'',sm.late,'มาสาย (เกิน '+(+C().grace||0)+' นาที)'],
+    [sm.miss?'bad':'',sm.miss,'ยังไม่มา (กะเริ่มแล้ว)'],
+    [sm.abs?'bad':'',sm.abs,'ขาดงาน / ลา'],
+    ['',dur(sm.avg),'ชม.ทำงานเฉลี่ย ('+sm.wN+' คนที่ออกแล้ว)']
+  ].map(([c,n,l])=>`<div class="kpi ${c}"><div class="num">${n}</div><p>${l}</p></div>`).join('');
+  $('shifts').style.gridTemplateColumns='repeat('+Math.min(3,GROUPS().length)+',minmax(0,1fr))';
+  $('shifts').innerHTML=GROUPS().map(g=>{
+    const L=list.filter(o=>o.g===g.id);
+    const rowsH=POS().map(p=>[p,L.filter(o=>o.plan&&o.pos===p).length,L.filter(o=>o.in&&o.pos===p).length]).filter(r=>r[1]||r[2]||r[0]!=='อื่น ๆ');
+    const tp=rowsH.reduce((a,r)=>a+r[1],0),ts=rowsH.reduce((a,r)=>a+r[2],0);
+    const hs=[...new Set(L.filter(o=>o.plan).map(o=>o.h))].sort((a,b)=>a-b).map(h=>pad(h)+':00').join(', ');
+    return `<div class="shift"><h3>${esc(g.name)}</h3><div class="t">${hs?'เริ่ม '+hs:'เริ่ม '+pad(g.from)+':00–'+pad(g.to)+':00'}</div><div class="prog"><i style="width:${tp?Math.min(100,ts/tp*100):0}%"></i></div>
+    <table class="pst"><thead><tr><th>ตำแหน่ง</th><th class="n">Plan</th><th class="n">Show</th><th class="n">Diff</th></tr></thead><tbody>
+    ${rowsH.map(([p,P,Sh])=>`<tr><td>${esc(p)}</td><td class="n">${P}</td><td class="n">${Sh}</td><td class="n ${P-Sh>0?'diff':''}">${P-Sh}</td></tr>`).join('')}
+    <tr><td>Total</td><td class="n">${tp}</td><td class="n">${ts}</td><td class="n ${tp-ts>0?'diff':''}">${tp-ts}</td></tr></tbody></table></div>`}).join('');
+  const F={all:['ทั้งหมด',o=>o.plan||o.in],late:['มาสาย',o=>o.isLate],miss:['ยังไม่มา',o=>o.missing],abs:['ขาด/ลา',o=>o.isAbs],in:['อยู่ในงาน',o=>o.in&&!o.out],ex:['นอกตาราง',o=>o.unplanned],off:['วันหยุด',o=>o.off]};
+  $('chips').innerHTML=Object.entries(F).map(([id,[n,f]])=>`<button data-f="${id}" aria-pressed="${S.filter===id}">${n} ${list.filter(f).length}</button>`).join('');
+  const L=list.filter(F[S.filter][1]).sort((a,b)=>(a.h??99)-(b.h??99)||a.s.nick.localeCompare(b.s.nick,'th'));
+  $('listSub').textContent=brName(b)+' · '+thDate(k)+' · '+L.length+' คน';
+  $('list').innerHTML='<thead><tr><th>#</th><th>ชื่อ</th><th>ตำแหน่ง</th><th>Shift</th><th>เวลาทำงาน</th><th>เข้า</th><th>ออก</th><th>ชม.จริง</th><th>สถานะ</th><th></th></tr></thead><tbody>'+
+    L.map((o,i)=>`<tr><td>${i+1}</td><td><b>${esc(o.s.nick)}</b> <span class="note">${esc(o.s.name)}</span></td><td>${esc(o.pos)}</td><td>${esc(o.g?gName(o.g).replace('กะ',''):'-')}</td><td>${o.h!=null?pad(o.h)+':00–'+pad((o.h+LEN())%24)+':00':esc(o.code||'-')}</td><td>${hm(o.in)}</td><td>${hm(o.out)}${o.early?' <span class="tag late">ก่อน '+o.early+' น.</span>':''}</td><td>${o.work!=null?dur(o.work):''}</td><td><span class="tag ${o.tag[0]}">${esc(o.tag[1])}</span>${o.r.note?' <span class="note">'+esc(o.r.note)+'</span>':''}</td><td><button data-edit="${esc(o.s.id)}">แก้เวลา</button></td></tr>`).join('')+'</tbody>';
+  const A=list.filter(o=>o.isAbs||o.missing);
+  $('audit').innerHTML=A.length?'<thead><tr><th>ชื่อ</th><th>ตำแหน่ง</th><th>กะ</th><th>สถานะ</th><th>เหตุผล</th><th>หมายเหตุ</th></tr></thead><tbody>'+A.map(o=>`<tr><td><b>${esc(o.s.nick)}</b></td><td>${esc(o.pos)}</td><td>${pad(o.h)}:00</td><td><span class="tag ${o.tag[0]}">${esc(o.missing?o.tag[1]:'ไม่มาทำงาน')}</span></td><td><select data-abs="${esc(o.s.id)}">${REASONS.map(r=>`<option ${((o.r.abs||{}).reason||'')===r?'selected':''} value="${esc(r)}">${r||'— เลือก —'}</option>`).join('')}</select></td><td><input data-absn="${esc(o.s.id)}" value="${esc((o.r.abs||{}).note||'')}" placeholder="เช่น โทรแจ้ง 06:10"></td></tr>`).join('')+'</tbody>':'<tbody><tr><td class="note">ยังไม่มีคนขาดในวันนี้</td></tr></tbody>';
+}
+function renderLive(){renderKiosk();renderOffice()}
+
+/* ---------- month data (office per-person + monitor) ---------- */
+async function loadMonthData(br,m){
+  const [a,r]=await Promise.all([call({op:'list',kind:'att',branch:br,month:m}),call({op:'list',kind:'roster',branch:br,month:m})]);
+  const days={};for(const d of a.docs){const [,b,,k]=d.path.split('/');days[b+'|'+k]=d.data}
+  for(const d of r.docs){const [,b,,mm]=d.path.split('/');if(Array.isArray(d.data.staff)){const s=d.data.staff.slice();s.__db=1;S.rosters[b+'|'+mm]=s}}
+  return days;
+}
+function withDays(days,fn){const save=S.days;S.days={...S.days,...days};try{return fn()}finally{S.days=save}}
+async function loadMonth(){
+  const m=$('mon').value,b=S.branch;if(!m)return;$('monT').innerHTML='<tbody><tr><td class="note">กำลังโหลด…</td></tr></tbody>';
+  let days;try{days=await loadMonthData(b,m)}catch(e){$('monT').innerHTML='<tbody><tr><td class="note">โหลดไม่สำเร็จ: '+esc(e.message)+'</td></tr></tbody>';return}
+  const now=Date.now(),today=key(new Date()),agg=new Map();const [y,mm]=m.split('-').map(Number),nd=new Date(y,mm,0).getDate();
+  withDays(days,()=>{for(let i=1;i<=nd;i++){const k=m+'-'+pad(i);if(k>today)break;if(!days[b+'|'+k])S.days[b+'|'+k]={};
+    for(const o of dayList(b,k,now)){const a=agg.get(o.s.id)||{s:o.s,pos:o.pos,plan:0,show:0,late:0,lateMin:0,abs:0,work:0,wN:0,why:{}};
+      if(o.plan)a.plan++;if(o.in)a.show++;if(o.isLate){a.late++;a.lateMin+=o.late}if(o.work!=null){a.work+=o.work;a.wN++}if(o.isAbs){a.abs++;const w=(o.r.abs||{}).reason||'ไม่ระบุ';a.why[w]=(a.why[w]||0)+1}agg.set(o.s.id,a)}}});
+  const R=[...agg.values()].filter(a=>a.plan||a.show).sort((a,b)=>b.abs-a.abs||b.late-a.late);
+  $('monT').innerHTML=R.length?'<thead><tr><th>ชื่อ</th><th>ตำแหน่ง</th><th class="n">วันตามแผน</th><th class="n">มา</th><th class="n">ชม.เฉลี่ย/วัน</th><th class="n">สาย (ครั้ง)</th><th class="n">สายรวม (นาที)</th><th class="n">ขาด/ลา</th><th>เหตุผล</th></tr></thead><tbody>'+R.map(a=>`<tr><td><b>${esc(a.s.nick)}</b></td><td>${esc(a.pos)}</td><td class="n">${a.plan}</td><td class="n">${a.show}</td><td class="n">${a.wN?dur(a.work/a.wN):'-'}</td><td class="n ${a.late?'diff':''}">${a.late}</td><td class="n">${a.lateMin||''}</td><td class="n ${a.abs?'diff':''}">${a.abs}</td><td class="note">${esc(Object.entries(a.why).map(([w,n])=>w+' '+n).join(', '))}</td></tr>`).join('')+'</tbody>':'<tbody><tr><td class="note">ยังไม่มีตารางกะหรือข้อมูลของเดือนนี้</td></tr></tbody>';
+}
+
+/* ---------- monitor ---------- */
+async function loadMonitor(){
+  const k=$('mDay').value||key(new Date()),m=k.slice(0,7);
+  const scope=S.role==='admin'?($('mBr').value||'*'):S.branch;
+  $('mMsg').textContent='กำลังโหลด…';
+  let days;try{days=await loadMonthData(scope,m)}catch(e){$('mMsg').textContent='โหลดไม่สำเร็จ: '+e.message;return}
+  if(scope==='*'||scope==='cfw')for(const kk of Object.keys(DEFAULT_ROSTER))if(!S.rosters[kk]||!S.rosters[kk].__db)S.rosters[kk]=DEFAULT_ROSTER[kk];
+  S.mon={k,m,scope,days,at:Date.now()};$('mMsg').textContent='อัปเดต '+hm(Date.now());renderMonitor();
+}
+function renderMonitor(){
+  const M=S.mon;if(!M)return;const now=Date.now(),today=key(new Date());
+  const brs=M.scope==='*'?S.branches.map(b=>b.id):[M.scope];
+  const sumFor=(b,k)=>withDays(M.days,()=>{if(!M.days[b+'|'+k])S.days[b+'|'+k]={};return summarize(dayList(b,k,now))});
+  const add=(A,x)=>{A.plan+=x.plan;A.show+=x.show;A.late+=x.late;A.abs+=x.abs;A.miss+=x.miss;if(x.avg!=null){A.wSum+=x.avg*x.wN;A.wN+=x.wN}for(const p in x.byPos){const t=A.byPos[p]||(A.byPos[p]={plan:0,show:0});t.plan+=x.byPos[p].plan;t.show+=x.byPos[p].show}return A};
+  const zero=()=>({plan:0,show:0,late:0,abs:0,miss:0,wSum:0,wN:0,byPos:{}});
+  const perBr=brs.map(b=>({b,x:sumFor(b,M.k)}));const tot=perBr.reduce((A,r)=>add(A,r.x),zero());
+  const avg=A=>A.wN?A.wSum/A.wN:null;
+  $('mKpis').innerHTML=[['hl',tot.show+'<span style="font-size:.45em"> / '+tot.plan+'</span>','คนทำงานวันนี้ / ตามแผน'],['',dur(avg(tot)),'ชม.ทำงานเฉลี่ยต่อคน'],[tot.abs?'bad':'',tot.abs,'ขาดงาน / ลา'],[tot.miss?'bad':'',tot.miss,'ยังไม่มา (กะเริ่มแล้ว)'],[tot.late?'bad':'',tot.late,'มาสาย']].map(([c,n,l])=>`<div class="kpi ${c}"><div class="num">${n}</div><p>${l}</p></div>`).join('');
+  const star=new Set(POSL().filter(p=>String(p.kw).trim()==='*').map(p=>p.name));const PS=POS().filter(p=>!star.has(p)||(tot.byPos[p]&&(tot.byPos[p].plan||tot.byPos[p].show)));
+  $('mBranchBox').hidden=brs.length<2&&S.role!=='admin';
+  $('mBrSub').textContent=thDate(M.k)+' · Show/Plan แยกตามตำแหน่ง · กดชื่อสาขาเพื่อเปิด Back-office ของสาขานั้น';
+  const pc=(a,b)=>b?Math.round(a/b*100):0;
+  $('mBranches').innerHTML='<thead><tr><th>สาขา</th><th class="n">มา/แผน</th><th>% มา</th><th class="n">ขาด</th><th class="n">สาย</th><th class="n">ชม.เฉลี่ย</th>'+PS.map(p=>`<th class="n">${esc(p)}</th>`).join('')+'</tr></thead><tbody>'+
+    perBr.map(({b,x})=>`<tr><td>${S.role==='admin'?`<a href="#office" data-br="${esc(b)}">${esc(brName(b))}</a>`:esc(brName(b))}</td><td class="n">${x.show}/${x.plan}</td><td><div class="bars"><i style="width:${Math.min(100,pc(x.show,x.plan))*0.8}px"></i><span>${pc(x.show,x.plan)}%</span></div></td><td class="n ${x.abs?'diff':''}">${x.abs}</td><td class="n">${x.late}</td><td class="n">${dur(x.avg)}</td>${PS.map(p=>`<td class="n">${(x.byPos[p]||{}).show||0}/${(x.byPos[p]||{}).plan||0}</td>`).join('')}</tr>`).join('')+
+    `<tr><td><b>รวม</b></td><td class="n"><b>${tot.show}/${tot.plan}</b></td><td>${pc(tot.show,tot.plan)}%</td><td class="n"><b>${tot.abs}</b></td><td class="n">${tot.late}</td><td class="n">${dur(avg(tot))}</td>${PS.map(p=>`<td class="n">${(tot.byPos[p]||{}).show||0}/${(tot.byPos[p]||{}).plan||0}</td>`).join('')}</tr></tbody>`;
+  const [y,mm]=M.m.split('-').map(Number),nd=new Date(y,mm,0).getDate();const rowsD=[];
+  for(let i=1;i<=nd;i++){const k=M.m+'-'+pad(i);if(k>today)break;rowsD.push({k,x:brs.reduce((A,b)=>add(A,sumFor(b,k)),zero())})}
+  $('mDaySub').textContent=(M.scope==='*'?'ทุกสาขา':brName(M.scope))+' · '+TH_MON[mm-1]+' '+(y+543)+' · จำนวนคนที่มาทำงานแยกตามตำแหน่ง';
+  const mx=Math.max(1,...rowsD.map(r=>r.x.plan));
+  $('mDays').innerHTML='<thead><tr><th>วันที่</th><th>คนทำงาน / แผน</th><th class="n">ขาด</th><th class="n">สาย</th><th class="n">ชม.เฉลี่ย</th>'+PS.map(p=>`<th class="n">${esc(p)}</th>`).join('')+'</tr></thead><tbody>'+
+    rowsD.reverse().map(({k,x})=>`<tr${k===M.k?' style="background:var(--soft)"':''}><td>${esc(shortDate(k))}</td><td><div class="bars"><i style="width:${x.show/mx*160}px"></i><span>${x.show} / ${x.plan}</span></div></td><td class="n ${x.abs?'diff':''}">${x.abs}</td><td class="n">${x.late}</td><td class="n">${dur(avg(x))}</td>${PS.map(p=>`<td class="n">${(x.byPos[p]||{}).show||0}</td>`).join('')}</tr>`).join('')+'</tbody>';
+}
+
+/* ---------- setup (HO) ---------- */
+function renderSetup(){
+  if(S.role!=='admin')return;const c=C();
+  $('sTitle').value=c.title||'';$('sGrace').value=c.grace??5;$('sLen').value=c.len??9;
+  $('sGroups').innerHTML='<thead><tr><th>ชื่อกลุ่มกะ</th><th>เริ่มตั้งแต่ (ชม.)</th><th>ถึง (ชม.)</th></tr></thead><tbody>'+GROUPS().map(g=>`<tr data-id="${esc(g.id)}"><td><input data-k="name" value="${esc(g.name)}"></td><td><input data-k="from" type="number" min="0" max="23" value="${esc(g.from)}"></td><td><input data-k="to" type="number" min="0" max="23" value="${esc(g.to)}"></td></tr>`).join('')+'</tbody>';
+  posRows(POSL());
+  brRows(S.branches.length?S.branches:[{id:'cfw',name:'Fulfilment CFW',radius:200,geo:false}]);
+}
+function posRows(L){$('sPos').innerHTML='<thead><tr><th>ชื่อกลุ่ม</th><th>คำที่ใช้จับคู่ (คั่นด้วย ,)</th><th></th></tr></thead><tbody>'+L.map(p=>`<tr><td><input data-k="name" value="${esc(p.name)}"></td><td><input data-k="kw" value="${esc(p.kw)}"></td><td><button data-del>ลบ</button></td></tr>`).join('')+'</tbody>'}
+function brRows(L){$('sBr').innerHTML='<thead><tr><th>รหัสสาขา</th><th>ชื่อสาขา</th><th>Latitude</th><th>Longitude</th><th>รัศมี (ม.)</th><th>จำกัดพื้นที่</th><th>PIN หัวหน้าสาขา</th><th>PIN จุดลงเวลา</th><th></th></tr></thead><tbody>'+L.map(b=>`<tr><td><input data-k="id" value="${esc(b.id)}" placeholder="bkk-01"></td><td><input data-k="name" value="${esc(b.name)}"></td><td><input data-k="lat" inputmode="decimal" value="${esc(b.lat??'')}"></td><td><input data-k="lng" inputmode="decimal" value="${esc(b.lng??'')}"></td><td><input data-k="radius" type="number" value="${esc(b.radius??200)}"></td><td><input data-k="geo" type="checkbox" ${b.geo?'checked':''}></td><td><input data-k="supPin" value="${esc(b.supPin||'')}" placeholder="6 ตัวขึ้นไป"></td><td><input data-k="kioskPin" value="${esc(b.kioskPin||'')}" placeholder="6 ตัวขึ้นไป"></td><td><button data-here>ใช้ตำแหน่งนี้</button> <button data-del>ลบ</button></td></tr>`).join('')+'</tbody>'}
+const readRows=tb=>[...tb.querySelectorAll('tbody tr')].map(tr=>{const o={};for(const i of tr.querySelectorAll('input[data-k]'))o[i.dataset.k]=i.type==='checkbox'?i.checked:i.value.trim();return o});
+async function saveSettings(){
+  const groups=[...$('sGroups').querySelectorAll('tbody tr')].map(tr=>({id:tr.dataset.id,name:tr.querySelector('[data-k=name]').value.trim(),from:+tr.querySelector('[data-k=from]').value,to:+tr.querySelector('[data-k=to]').value}));
+  const positions=readRows($('sPos')).filter(p=>p.name);
+  const cfg={title:$('sTitle').value.trim()||DEF.title,grace:Math.max(0,+$('sGrace').value||0),len:Math.min(16,Math.max(1,+$('sLen').value||9)),groups,positions};
+  try{await call({op:'set',path:'g/settings',data:cfg});S.cfg={...DEF,...cfg};applyCfg();$('sMsg').textContent='บันทึกแล้ว '+hm(Date.now())}catch(e){$('sMsg').textContent='บันทึกไม่สำเร็จ: '+e.message}
+}
+async function saveBranches(){
+  const L=readRows($('sBr')).filter(b=>b.id||b.name);const seen=new Set(),pins=new Set();
+  for(const b of L){b.id=b.id.toLowerCase();if(!/^[a-z0-9-]{1,24}$/.test(b.id))return $('sBrMsg').textContent='รหัสสาขา "'+b.id+'" ใช้ได้เฉพาะ a-z 0-9 และ -';if(seen.has(b.id))return $('sBrMsg').textContent='รหัสสาขาซ้ำ: '+b.id;seen.add(b.id);
+    b.lat=b.lat===''?null:+b.lat;b.lng=b.lng===''?null:+b.lng;b.radius=+b.radius||200;
+    if(b.geo&&(b.lat==null||b.lng==null||isNaN(b.lat)||isNaN(b.lng)))return $('sBrMsg').textContent='สาขา '+b.id+' เปิดจำกัดพื้นที่แต่ยังไม่ใส่พิกัด';
+    for(const p of [b.supPin,b.kioskPin]){if(!p)continue;if(p.length<6)return $('sBrMsg').textContent='PIN ของสาขา '+b.id+' ต้องยาว 6 ตัวขึ้นไป';if(pins.has(p))return $('sBrMsg').textContent='PIN ซ้ำกัน ('+b.id+') ทุก PIN ต้องไม่ซ้ำกัน';pins.add(p)}}
+  try{await call({op:'set',path:'g/branches',data:{list:L}});S.branches=L;fillBrSel();$('sBrMsg').textContent='บันทึกแล้ว '+L.length+' สาขา'}catch(e){$('sBrMsg').textContent='บันทึกไม่สำเร็จ: '+e.message}
+}
+
+/* ---------- import / misc ---------- */
+function parseRoster(txt){const out=[];for(const line of txt.split(/\r?\n/)){const c=line.split('\t');if(c.length<9)continue;const name=(c[2]||'').trim().replace(/\s+/g,' '),pos=(c[4]||'').trim().replace(/\s+/g,' ');if(!name||!pos||name==='ชื่อ-สกุล')continue;const nick=(c[3]||'').trim();const id=(c[1]||'').trim()||'X-'+nick;out.push({id,name,nick,pos,d:c.slice(7,38).map(x=>(x||'').trim())})}return out}
+function rosterInfo(){const b=S.branch;$('rosterInfo').textContent='ตารางกะของ '+brName(b)+' ที่มีในระบบ: '+(Object.keys(S.rosters).filter(k=>k.startsWith(b+'|')).sort().map(k=>k.split('|')[1]+' ('+S.rosters[k].length+' คน'+(S.rosters[k].__db?'':' ตัวอย่างในเว็บ')+')').join(', ')||'ยังไม่มี')}
+let editId=null;
+function openEdit(id){editId=id;const b=S.branch,s=staffById(b,id),k=S.day,r=rows(b,k)[id]||{},h=startOf(codeOf(b,id,k));
+  $('dlgT').textContent=s?s.nick+' · '+s.name:id;$('dlgS').textContent=thDate(k)+(h!=null?' · กะ '+pad(h)+':00':' · ไม่มีกะในตาราง');$('dIn').value=hm(r.in);$('dOut').value=hm(r.out);$('dNote').value=r.note||'';$('dlg').showModal()}
+$('dlgF').addEventListener('submit',e=>{if(e.submitter&&e.submitter.value!=='save')return;const b=S.branch,k=S.day,h=startOf(codeOf(b,editId,k));
+  const toT=(v,ref)=>{if(!v)return null;const [a,c]=v.split(':').map(Number);const d=parseKey(k);d.setHours(a,c,0,0);let t=d.getTime();if(ref!=null&&t<ref)t+=864e5;return t};
+  const base=h!=null?shiftStart(k,h)-4*36e5:null;const tin=toT($('dIn').value,base);const tout=toT($('dOut').value,tin??base);
+  writeRec(b,k,editId,{in:tin,out:tout,note:$('dNote').value.trim(),via:'manual'}).catch(()=>{})});
+
+/* ---------- routing / roles ---------- */
+const VIEWS={kiosk:['kiosk'],office:['office'],monitor:['monitor'],setup:['setup']};
+function allowed(v){return S.role==='admin'||(S.role==='sup'&&v!=='setup')||(S.role==='kiosk'&&v==='kiosk')}
+function route(){
+  let v=(location.hash||'').slice(1);if(!VIEWS[v])v=S.role==='kiosk'?'kiosk':S.role==='admin'?'monitor':'office';
+  if(!allowed(v))v=S.role==='kiosk'?'kiosk':'office';
+  for(const x of Object.keys(VIEWS))$(x).hidden=x!==v;
+  for(const [id,x] of [['navK','kiosk'],['navO','office'],['navM','monitor'],['navS','setup']]){$(id).hidden=!allowed(x);if(x===v)$(id).setAttribute('aria-current','page');else $(id).removeAttribute('aria-current')}
+  $('brSel').hidden=S.role!=='admin'||v==='monitor'||v==='setup';
+  if(v==='kiosk')setTimeout(()=>$('q').focus(),50);
+  if(v==='monitor')loadMonitor();
+  if(v==='setup')renderSetup();
+  if(v==='office')renderOffice();
+}
+window.addEventListener('hashchange',route);
+function fillBrSel(){const o=S.branches.map(b=>`<option value="${esc(b.id)}">${esc(b.name||b.id)}</option>`).join('');$('impBr').innerHTML=o;$('impBr').disabled=S.role!=='admin';$('brSel').innerHTML=o;$('brSel').value=S.branch||'';$('mBr').innerHTML='<option value="*">ทุกสาขา</option>'+o;$('mBrL').hidden=S.role!=='admin'}
+function setBranch(b){S.branch=b;$('impBr').value=b;try{localStorage.setItem('cfw-branch',b)}catch(e){}$('brSel').value=b;for(const kk of Object.keys(S.subs)){S.subs[kk].stop();delete S.subs[kk]}prune();rosterInfo();renderLive()}
+function applyCfg(){$('appTitle').textContent=C().title||DEF.title;document.title=C().title||DEF.title}
+
+/* ---------- events ---------- */
+$('kShifts').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;S.kGroup=b.dataset.g;$('q').value='';renderKiosk()});
+$('tiles').addEventListener('click',e=>{const b=e.target.closest('.tile');if(b)pick(b.dataset.id)});
+$('q').addEventListener('input',renderKiosk);
+$('q').addEventListener('keydown',e=>{if(e.key==='Enter'){const s=findStaff($('q').value);if(s)pick(s.id);else{const t=$('tiles').querySelectorAll('.tile');if(t.length===1)pick(t[0].dataset.id);else showPick('<div class="res late">ไม่พบ “'+esc($('q').value)+'” ลองพิมพ์ชื่อเล่นหรือรหัส</div>')}}});
+$('day').addEventListener('change',()=>{if($('day').value){S.day=$('day').value;prune();renderOffice()}});
+$('toToday').onclick=()=>{S.day=key(new Date());$('day').value=S.day;prune();renderOffice()};
+$('chips').addEventListener('click',e=>{const b=e.target.closest('button');if(b){S.filter=b.dataset.f;renderOffice()}});
+$('list').addEventListener('click',e=>{const b=e.target.closest('[data-edit]');if(b)openEdit(b.dataset.edit)});
+$('audit').addEventListener('change',e=>{const t=e.target,id=t.dataset.abs||t.dataset.absn;if(!id)return;const r=rows(S.branch,S.day)[id]||{};const abs={...(r.abs||{})};if(t.dataset.abs)abs.reason=t.value;else abs.note=t.value.trim();abs.at=Date.now();writeRec(S.branch,S.day,id,{abs}).then(()=>t.blur()).catch(()=>{})});
+$('loadMon').onclick=loadMonth;
+$('copyCsv').onclick=async()=>{const list=dayList(S.branch,S.day,Date.now()).filter(o=>o.plan||o.in);const csv=['สาขา,วันที่,รหัส,ชื่อเล่น,ชื่อ,ตำแหน่ง,กลุ่ม,กะ,เข้า,ออก,ชม.ทำงาน,สาย(นาที),สถานะ,เหตุผล'].concat(list.map(o=>[brName(S.branch),S.day,o.s.id,o.s.nick,o.s.name,o.s.pos,o.pos,o.code,hm(o.in),hm(o.out),o.work!=null?dur(o.work):'',o.isLate?o.late:'',o.tag[1],(o.r.abs||{}).reason||''].map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(','))).join('\n');try{await navigator.clipboard.writeText(csv);$('copied').textContent='คัดลอกแล้ว วางใน Excel/Google Sheets ได้เลย'}catch(e){$('copied').textContent='คัดลอกไม่ได้ในเบราว์เซอร์นี้'}};
+/* --- อัปโหลดไฟล์ Excel --- */
+const IMP={rows:null,wb:null};
+const TH_MON_KEYS=[['ม.ค','มกรา'],['ก.พ','กุมภา'],['มี.ค','มีนา'],['เม.ย','เมษา'],['พ.ค','พฤษภา'],['มิ.ย','มิถุนา'],['ก.ค','กรกฎา'],['ส.ค','สิงหา'],['ก.ย','กันยา'],['ต.ค','ตุลา'],['พ.ย','พฤศจิ'],['ธ.ค','ธันวา']];
+function loadXlsx(){if(window.XLSX)return Promise.resolve();return new Promise((ok,no)=>{const sc=document.createElement('script');sc.src='/vendor/xlsx.full.min.js';sc.onload=ok;sc.onerror=()=>no(new Error('โหลดตัวอ่าน Excel ไม่ได้ ตรวจอินเทอร์เน็ต'));document.head.appendChild(sc)})}
+function sheetRows(name){const ws=IMP.wb.Sheets[name];return XLSX.utils.sheet_to_json(ws,{header:1,raw:false,defval:''}).map(r=>r.map(v=>String(v??'').trim()))}
+function guessMonth(name,rows){const txt=name+' '+rows.slice(0,3).flat().join(' ');let mi=-1;TH_MON_KEYS.forEach((ks,i)=>{if(ks.some(k=>txt.includes(k)))mi=i});if(mi<0){const m=/(\d{1,2})[\/-](\d{4})/.exec(name);if(m)mi=+m[1]-1}
+  let y=new Date().getFullYear();const ym=/(25\d\d|20\d\d)/.exec(txt);if(ym){y=+ym[1];if(y>2400)y-=543}return mi<0?null:y+'-'+pad(mi+1)}
+function pickSheet(name){const rows=sheetRows(name);IMP.rows=parseRoster(rows.map(r=>r.join('\t')).join('\n'));const m=guessMonth(name,rows);if(m)$('impMon').value=m;
+  $('impPrev').textContent=IMP.rows.length?'อ่านได้ '+IMP.rows.length+' คน จากชีต "'+name+'" · เดือน '+($('impMon').value||'?')+' · ตรวจเดือนแล้วกด บันทึกตารางกะ':'ชีตนี้ไม่พบแถวพนักงาน (ต้องมีคอลัมน์ ลำดับ, รหัส, ชื่อ-สกุล, ชื่อเล่น, ตำแหน่ง, เบอร์, วันหยุด, วันที่ 1–31)'}
+async function readFile(f){if(!f)return;$('impMsg').textContent='';$('impPrev').textContent='กำลังอ่านไฟล์ '+f.name+'…';
+  try{await loadXlsx();const buf=await f.arrayBuffer();IMP.wb=XLSX.read(buf,{type:'array'});const names=IMP.wb.SheetNames;
+    // เลือกชีตของเดือนนี้ก่อน ถ้ามี
+    const cur=TH_MON_KEYS[new Date().getMonth()];const def=names.find(n=>cur.some(k=>n.includes(k)))||names[0];
+    $('impSheet').innerHTML=names.map(n=>`<option ${n===def?'selected':''}>${esc(n)}</option>`).join('');$('impSheetRow').hidden=names.length<2;pickSheet(def)}
+  catch(e){$('impPrev').textContent='อ่านไฟล์ไม่ได้: '+e.message}}
+$('impFile').addEventListener('change',e=>readFile(e.target.files[0]));
+$('impSheet').addEventListener('change',e=>pickSheet(e.target.value));
+$('impTxt').addEventListener('input',()=>{IMP.rows=null;const n=parseRoster($('impTxt').value).length;$('impPrev').textContent=n?'อ่านได้ '+n+' คน จากข้อความที่วาง':''});
+const drop=$('drop');['dragenter','dragover'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.style.borderColor='#2f9e64'}));['dragleave','drop'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.style.borderColor=''}));
+drop.addEventListener('drop',e=>readFile(e.dataTransfer.files[0]));
+$('impBtn').onclick=async()=>{const m=$('impMon').value,b=$('impBr').value||S.branch;const list=IMP.rows&&IMP.rows.length?IMP.rows:parseRoster($('impTxt').value);
+  if(!m){$('impMsg').textContent='เลือกเดือนก่อน';return}if(!list.length){$('impMsg').textContent='ยังไม่มีข้อมูล ลากไฟล์มาวางก่อน';return}
+  $('impBtn').disabled=true;
+  try{await call({op:'set',path:P.roster(b,m),data:{month:m,branch:b,staff:list,at:Date.now()}});const a=list.slice();a.__db=1;S.rosters[b+'|'+m]=a;$('impMsg').textContent='✓ บันทึกตารางกะ '+m+' ของ '+brName(b)+' แล้ว '+list.length+' คน';$('impTxt').value='';IMP.rows=null;$('impPrev').textContent=''}
+  catch(e){$('impMsg').textContent='บันทึกไม่สำเร็จ: '+e.message}
+  $('impBtn').disabled=false;rosterInfo();renderLive()};
+$('brSel').addEventListener('change',()=>setBranch($('brSel').value));
+$('mLoad').onclick=loadMonitor;$('mDay').addEventListener('change',loadMonitor);$('mBr').addEventListener('change',loadMonitor);
+$('mBranches').addEventListener('click',e=>{const a=e.target.closest('[data-br]');if(a)setBranch(a.dataset.br)});
+$('sSave').onclick=saveSettings;$('sBrSave').onclick=saveBranches;
+$('sPosAdd').onclick=()=>{const L=readRows($('sPos'));L.push({name:'',kw:''});posRows(L)};
+$('sPos').addEventListener('click',e=>{if(e.target.closest('[data-del]')){e.target.closest('tr').remove()}});
+$('sBrAdd').onclick=()=>{const L=readRows($('sBr'));L.push({id:'',name:'',radius:200,geo:true});brRows(L)};
+$('sBr').addEventListener('click',async e=>{const tr=e.target.closest('tr');if(e.target.closest('[data-del]')){tr.remove();return}
+  if(e.target.closest('[data-here]')){const btn=e.target;btn.textContent='กำลังหา…';try{const g=await getGeo();tr.querySelector('[data-k=lat]').value=g.lat.toFixed(6);tr.querySelector('[data-k=lng]').value=g.lng.toFixed(6);btn.textContent='±'+Math.round(g.acc)+' ม.'}catch(err){btn.textContent='ไม่ได้';$('sBrMsg').textContent=err.message}}});
+function logout(){try{localStorage.removeItem('cfw-code')}catch(e){}API.code='';S.role=null;for(const kk of Object.keys(S.subs)){S.subs[kk].stop();delete S.subs[kk]}$('gate').hidden=false;$('gateM').textContent='';$('gateC').value=''}
+$('logout').onclick=logout;
+
+/* ---------- start ---------- */
+async function login(code){
+  API.code=code;let j;
+  try{j=await call({op:'ping'})}catch(e){$('gate').hidden=false;$('gateM').textContent=e.status===401?(code?'รหัสไม่ถูกต้อง':''):'เชื่อมต่อเซิร์ฟเวอร์ไม่ได้: '+e.message;return}
+  try{localStorage.setItem('cfw-code',code)}catch(e){}
+  $('gate').hidden=true;S.role=j.role;S.cfg={...DEF,...(j.settings||{})};S.branches=j.branches||[];applyCfg();
+  let b=j.branch;if(!b){try{b=localStorage.getItem('cfw-branch')}catch(e){}if(!S.branches.find(x=>x.id===b))b=(S.branches[0]||{}).id||'cfw'}
+  if(!S.branches.length)S.branches=[{id:b,name:b==='cfw'?'Fulfilment CFW':b}];
+  $('mode').textContent=j.role==='admin'?'HO (ทุกสาขา)':(j.role==='sup'?'หัวหน้าสาขา':'จุดลงเวลา')+' · '+brName(b);
+  if(j.role==='admin'&&!(j.branches||[]).length)banner('ยังไม่ได้ตั้งค่าสาขา ไปที่ Setup เพื่อเพิ่มสาขา พิกัด และ PIN');
+  fillBrSel();setBranch(b);route();
+}
+$('gateF').addEventListener('submit',e=>{e.preventDefault();login($('gateC').value.trim())});
+$('day').value=S.day;$('mon').value=S.day.slice(0,7);$('impMon').value=S.day.slice(0,7);$('mDay').value=S.day;
+renderRecent();login(API.code);
+setInterval(()=>{if(!S.role)return;renderKiosk();if(!document.querySelector('dialog[open]'))renderOffice()},20000);
+setInterval(()=>{if(S.role&&!$('monitor').hidden&&!document.hidden)loadMonitor()},120000);
+setInterval(()=>{const n=new Date();$('clock').textContent=pad(n.getHours())+':'+pad(n.getMinutes())},1000);
+}
