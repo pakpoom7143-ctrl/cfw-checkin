@@ -24,3 +24,9 @@ returns void language sql as $$
   on conflict (path) do update
     set data = public.jsonb_deep_merge(public.kv.data, excluded.data), updated_at = now();
 $$;
+
+-- ให้สิทธิ์ API (service_role) ใช้ตารางและฟังก์ชัน (Supabase รุ่นใหม่ไม่ให้อัตโนมัติ)
+grant usage on schema public to service_role;
+grant select, insert, update, delete on public.kv to service_role;
+grant execute on function public.kv_merge(text, jsonb) to service_role;
+grant execute on function public.jsonb_deep_merge(jsonb, jsonb) to service_role;
