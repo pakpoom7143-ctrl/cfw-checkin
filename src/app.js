@@ -16,7 +16,7 @@ const DEF={title:'Fulfilment CFW · ลงเวลาตามกะ',grace:5,l
   groups:[{id:'m',name:'กะเช้า',from:4,to:7},{id:'a',name:'กะกลาง / บ่าย',from:8,to:20},{id:'n',name:'กะดึก',from:21,to:3}],
   positions:[{name:'Picker',kw:'picker'},{name:'Loader',kw:'loader'},{name:'Planner/Sup',kw:'ffm, sm_, supervisor - delivery, supervisor - operation'},{name:'Support',kw:'support'},{name:'อื่น ๆ',kw:'*'}]};
 const DEFAULT_ROSTER={'cfw|2026-12':__ROSTER__};
-const S={role:null,branch:null,branches:[],cfg:{...DEF},rosters:{...DEFAULT_ROSTER},days:{},subs:{},day:key(new Date()),filter:'all',kGroup:null,recent:[],clear:0,mon:null};
+const S={people:{},role:null,branch:null,branches:[],cfg:{...DEF},rosters:{...DEFAULT_ROSTER},days:{},subs:{},day:key(new Date()),filter:'all',kGroup:null,recent:[],clear:0,mon:null};
 
 /* ---------- settings helpers ---------- */
 const C=()=>S.cfg;
@@ -25,7 +25,7 @@ const GROUPS=()=>C().groups&&C().groups.length?C().groups:DEF.groups;
 const POSL=()=>C().positions&&C().positions.length?C().positions:DEF.positions;
 const POS=()=>POSL().map(p=>p.name);
 // จับคู่ตำแหน่ง: คำที่ยาวกว่า (เจาะจงกว่า) ชนะก่อน เช่น "Temporary-Picker (Loader)" => Loader
-function posGroup(p){p=String(p||'').toLowerCase();let best=null,bl=-1;for(const g of POSL())for(const w of String(g.kw||'').split(',').map(s=>s.trim().toLowerCase()).filter(Boolean)){if(w==='*'){if(bl<0){best=g.name;bl=0}}else if(p.includes(w)){const i=p.lastIndexOf(w);const sc=w.length+i/100;if(sc>bl){best=g.name;bl=sc}}}return best||POS()[POS().length-1]}
+function posGroup(p){const ex=POS().find(n=>n.toLowerCase()===String(p||'').trim().toLowerCase());if(ex)return ex;p=String(p||'').toLowerCase();let best=null,bl=-1;for(const g of POSL())for(const w of String(g.kw||'').split(',').map(s=>s.trim().toLowerCase()).filter(Boolean)){if(w==='*'){if(bl<0){best=g.name;bl=0}}else if(p.includes(w)){const i=p.lastIndexOf(w);const sc=w.length+i/100;if(sc>bl){best=g.name;bl=sc}}}return best||POS()[POS().length-1]}
 const startOf=code=>{const m=/^W?(\d{1,2})$/.exec(String(code||'').trim());return m?+m[1]:null};
 const groupOf=h=>{if(h==null)return null;for(const g of GROUPS()){const f=+g.from,t=+g.to;if(f<=t?(h>=f&&h<=t):(h>=f||h<=t))return g.id}return GROUPS()[GROUPS().length-1].id};
 const gName=id=>(GROUPS().find(g=>g.id===id)||{}).name||'-';
@@ -39,8 +39,12 @@ const P={att:(b,k)=>'b/'+b+'/att/'+k,roster:(b,m)=>'b/'+b+'/roster/'+m};
 /* ---------- roster & days ---------- */
 const rosterFor=(b,k)=>S.rosters[b+'|'+k.slice(0,7)]||null;
 async function loadRoster(b,m){const kk=b+'|'+m;if(S.rosters[kk]&&S.rosters[kk].__db)return;try{const j=await call({op:'get',path:P.roster(b,m)});if(j.exists&&Array.isArray(j.data.staff)){const a=j.data.staff.slice();a.__db=1;S.rosters[kk]=a}}catch(e){}}
+async function loadPeople(b){try{const j=await call({op:'get',path:'b/'+b+'/people'});S.people[b]=j.exists?(j.data.list||{}):{}}catch(e){}}
+const TYPES=['ประจำ','สัญญา','รายวัน'];
+const typeOf=(b,o)=>(o.r&&o.r.type)||((S.people[b]||{})[o.s.id]||{}).type||(String(o.s.id).startsWith('D-')?'รายวัน':'ประจำ');
+const LEAVE=new Set(['ลาป่วย','ลากิจ','พักร้อน']);
 const codeOf=(b,id,k)=>{const r=rosterFor(b,k);if(!r)return '';const s=r.find(x=>x.id===id);return s?(s.d[+k.slice(8)-1]||''):''};
-const staffOf=b=>{const m=new Map();for(const kk of Object.keys(S.rosters).sort())if(kk.startsWith(b+'|'))for(const s of S.rosters[kk])m.set(s.id,s);return [...m.values()]};
+const staffOf=b=>{const m=new Map();for(const [id,p] of Object.entries(S.people[b]||{}))m.set(id,{id,name:p.name||'',nick:p.nick||id,pos:p.pos||''});for(const kk of Object.keys(S.rosters).sort())if(kk.startsWith(b+'|'))for(const s of S.rosters[kk])m.set(s.id,s);return [...m.values()]};
 const staffById=(b,id)=>staffOf(b).find(s=>s.id===id);
 const shiftStart=(k,h)=>{const d=parseKey(k);d.setHours(h,0,0,0);return d.getTime()};
 const rows=(b,k)=>((S.days[b+'|'+k]||{}).rows)||{};
@@ -51,7 +55,7 @@ function watch(b,k){const kk=b+'|'+k;if(S.subs[kk])return;let fails=0;
 function prune(){if(!S.branch)return;const b=S.branch,t=key(new Date());const keep=new Set([t,addDays(t,-1),S.day,addDays(S.day,-1)].map(k=>b+'|'+k));
   for(const kk of Object.keys(S.subs))if(!keep.has(kk)){S.subs[kk].stop();delete S.subs[kk]}
   for(const kk of keep){const [bb,k]=kk.split('|');watch(bb,k)}
-  const ms=new Set([...keep].map(kk=>kk.split('|')[1].slice(0,7)));Promise.all([...ms].map(m=>loadRoster(b,m))).then(()=>{rosterInfo();renderLive()})}
+  const ms=new Set([...keep].map(kk=>kk.split('|')[1].slice(0,7)));Promise.all([...[...ms].map(m=>loadRoster(b,m)),loadPeople(b)]).then(()=>{rosterInfo();renderLive()})}
 const refreshDay=(b,k)=>{const s=S.subs[b+'|'+k];if(s)s.tick()};
 async function writeRec(b,k,id,patch){try{await call({op:'merge',path:P.att(b,k),data:{date:k,m:k.slice(0,7),branch:b,rows:{[id]:patch}}});refreshDay(b,k)}catch(e){banner('บันทึกไม่สำเร็จ: '+e.message);throw e}}
 function banner(t){$('banner').textContent=t}
@@ -63,6 +67,7 @@ function statusOf(b,s,k,now){
   if(r.in&&r.out)o.work=Math.min(Math.max(0,(r.out-r.in)/6e4),20*60);
   if(h==null){
     if(r.in){o.g=groupOf(new Date(r.in).getHours());o.tag=['ex','นอกตาราง'];o.unplanned=true}
+    else if(/^(V|S|ลา)/i.test(String(code).trim())){o.off=true;o.leave=true;o.tag=['wait',/^V/i.test(code)?'พักร้อน':'ลา']}
     else{o.off=true;o.tag=['wait',code||'ไม่มีกะ']}
     return o;
   }
@@ -72,7 +77,7 @@ function statusOf(b,s,k,now){
     o.late=Math.max(0,Math.round((r.in-o.st)/6e4));
     if(r.in-o.st>g){o.isLate=true;o.tag=['late','สาย '+o.late+' นาที']}else o.tag=['ok','ตรงเวลา'];
     if(r.out&&r.out<o.en-5*6e4)o.early=Math.round((o.en-r.out)/6e4);
-  }else if(r.abs&&r.abs.reason){o.isAbs=now>o.st+g;o.tag=['abs',r.abs.reason]}
+  }else if(r.abs&&r.abs.reason){o.isAbs=now>o.st+g;o.leave=LEAVE.has(r.abs.reason);o.tag=[o.leave?'wait':'abs',r.abs.reason]}
   else if(now<=o.st+g)o.tag=['wait','รอเข้างาน'];
   else if(now<o.en){o.missing=true;o.tag=['miss','ยังไม่มา · เลย '+Math.round((now-o.st)/6e4)+' นาที']}
   else{o.isAbs=true;o.tag=['abs','ขาดงาน']}
@@ -80,7 +85,7 @@ function statusOf(b,s,k,now){
 }
 function dayList(b,k,now){
   const ids=new Set((rosterFor(b,k)||[]).map(s=>s.id));for(const id of Object.keys(rows(b,k)))ids.add(id);
-  return [...ids].map(id=>staffById(b,id)||{id,name:id,nick:id,pos:''}).map(s=>statusOf(b,s,k,now));
+  return [...ids].map(id=>{const r=rows(b,k)[id]||{},p=(S.people[b]||{})[id]||{};return staffById(b,id)||{id,name:r.name||p.name||'',nick:r.nick||p.nick||id,pos:r.pos||p.pos||''}}).map(s=>statusOf(b,s,k,now));
 }
 function summarize(list){
   const plan=list.filter(o=>o.plan),show=list.filter(o=>o.in),w=list.filter(o=>o.work!=null);
@@ -125,7 +130,7 @@ function pick(id){
   clearTimeout(S.clear);S.clear=setTimeout(resetPick,20000);
 }
 function showPick(h){$('pick').innerHTML=h}
-function resetPick(){showPick('<p class="hint">แตะชื่อตัวเองทางซ้าย หรือสแกนบัตร เพื่อลงเวลาเข้า/ออกงาน</p>');const q=$('q');q.value='';if(location.hash==='#kiosk')q.focus();renderKiosk()}
+function resetPick(){showPick('<p class="hint">หรือแตะชื่อตัวเองด้านล่าง เพื่อลงเวลาเข้า/ออกงาน</p>');const q=$('q');q.value='';if(location.hash==='#kiosk')q.focus();renderKiosk()}
 function renderRecent(){$('recent').innerHTML=S.recent.map(x=>`<li><b>${esc(x.n)}</b><span>${esc(x.m)}</span></li>`).join('')||'<li class="hint">ยังไม่มี</li>'}
 function findStaff(q){q=q.trim();if(!q)return null;const a=staffOf(S.branch);return a.find(s=>s.id===q)||a.find(s=>s.nick===q)||null}
 
@@ -139,28 +144,66 @@ function renderKiosk(){
   $('kShifts').innerHTML=GG.map(x=>`<button data-g="${esc(x.id)}" aria-pressed="${x.id===g}">${esc(String(x.name).replace('กะ',''))}<span>เริ่ม ${pad(x.from)}:00–${pad(x.to)}:00</span></button>`).join('');
   const gg=GG.find(x=>x.id===g);const night=gg&&+gg.from>+gg.to;
   const k=(night&&now.getHours()<12)?addDays(key(now),-1):key(now);
+  const D=dayList(S.branch,k,now.getTime()).filter(o=>o.g===g&&(o.plan||o.in));
+  $('doorGrp').textContent=(gg?gg.name:'')+' · คนเข้างาน / แผน';
+  $('doorPos').innerHTML=PSHOW(D).map(p=>{const a=D.filter(o=>o.pos===p&&o.in&&!o.out).length,b2=D.filter(o=>o.pos===p&&o.plan).length;return `<div><span>${esc(p)}</span><b class="${a<b2?'lo':'ok'}">${a}/${b2}</b></div>`}).join('');
   const q=$('q').value.trim().toLowerCase();
   let list=dayList(S.branch,k,now.getTime()).filter(o=>o.plan&&o.g===g);
   if(q)list=staffOf(S.branch).filter(s=>s.nick.toLowerCase().includes(q)||s.id.toLowerCase().includes(q)||s.name.toLowerCase().includes(q)).map(s=>statusOf(S.branch,s,k,now.getTime()));
   list.sort((a,b)=>(a.h??99)-(b.h??99)||a.s.nick.localeCompare(b.s.nick,'th'));
   $('tiles').innerHTML=list.map(o=>`<button class="tile ${o.out?'out':o.in?'in':''}" data-id="${esc(o.s.id)}"><b>${esc(o.s.nick)}</b><i>${o.h!=null?pad(o.h)+':00':esc(o.code||'-')} · ${esc(o.pos)}${o.in?' · เข้า '+hm(o.in):''}</i></button>`).join('');
-  $('tileHint').textContent=q?'ผลค้นหาจากพนักงานทั้งหมดของสาขา':(list.length?'กะของ'+thDate(k)+' · '+list.length+' คน (สีดำ = เช็คอินแล้ว)':'ไม่มีพนักงานในกะนี้ หรือยังไม่มีตารางกะของเดือนนี้');
+  $('tileHint').textContent=q?'ผลค้นหาจากพนักงานทั้งหมดของสาขา':(list.length?'กะของ'+thDate(k)+' · '+list.length+' คน (สีน้ำเงิน = เช็คอินแล้ว)':'ไม่มีพนักงานในกะนี้ หรือยังไม่มีตารางกะของเดือนนี้');
   geoNote();
+}
+
+/* ---------- office: ตาราง ตำแหน่ง×ชั่วโมง, ตำแหน่ง×ประเภท, ต้องดำเนินการ ---------- */
+const PSHOW=list=>{const star=new Set(POSL().filter(p=>String(p.kw).trim()==='*').map(p=>p.name));return POS().filter(p=>!star.has(p)||list.some(o=>o.pos===p&&(o.plan||o.in)))};
+function renderHourGrid(list,now){
+  const P=list.filter(o=>o.plan),U=list.filter(o=>o.in);
+  if(!P.length&&!U.length){$('hg').innerHTML='<tbody><tr><td class="note">ยังไม่มีแผนหรือคนเข้างานในวันนี้</td></tr></tbody>';return}
+  const t0=Math.min(...P.map(o=>o.st),...U.map(o=>o.in)),t1=Math.max(...P.map(o=>o.en),...U.map(o=>o.out||o.in+LEN()*36e5));
+  const H=[];for(let t=Math.floor(t0/36e5)*36e5;t<t1&&H.length<24;t+=36e5)H.push(t);
+  const cell=(L,T)=>{const m=T+18e5,pl=L.filter(o=>o.plan&&o.st<=m&&m<o.en).length;if(m>now+18e5)return pl?`<td class="na">${pl}</td>`:'<td class="na">·</td>';const pr=L.filter(o=>o.in&&o.in<=m&&(!o.out||o.out>m)).length;if(!pl&&!pr)return '<td class="na">·</td>';return `<td class="${pr<pl?'lo':'full'}">${pr}/${pl}</td>`};
+  const PS=PSHOW(list);
+  $('hg').innerHTML='<thead><tr><th>ตำแหน่ง</th>'+H.map(t=>`<th>${pad(new Date(t).getHours())}</th>`).join('')+'</tr></thead><tbody>'+
+    PS.map(p=>{const L=list.filter(o=>o.pos===p);return `<tr><td>${esc(p)}</td>${H.map(T=>cell(L,T)).join('')}</tr>`}).join('')+
+    `<tr class="tot"><td>รวม</td>${H.map(T=>cell(list,T)).join('')}</tr></tbody>`;
+}
+function renderPosType(b,list){
+  const PS=PSHOW(list),In=list.filter(o=>o.in),c=(p,t)=>In.filter(o=>(!p||o.pos===p)&&(!t||typeOf(b,o)===t)).length;
+  $('ptT').innerHTML='<thead><tr><th>ตำแหน่ง</th>'+TYPES.map(t=>`<th>${t}</th>`).join('')+'<th>รวม</th></tr></thead><tbody>'+
+    PS.map(p=>`<tr><td>${esc(p)}</td>${TYPES.map(t=>`<td>${c(p,t)}</td>`).join('')}<td><b>${c(p)}</b></td></tr>`).join('')+
+    `<tr class="tot"><td>รวม</td>${TYPES.map(t=>`<td>${c(null,t)}</td>`).join('')}<td>${c()}</td></tr></tbody>`;
+}
+function renderTodo(b,k,list,now){
+  const T=[];
+  for(const o of list.filter(o=>o.missing))T.push({o,k,why:o.tag[1],sel:true});
+  const forgot=(L,kk)=>L.filter(o=>o.in&&!o.out&&now>(o.plan?o.en:o.in+LEN()*36e5)+36e5).forEach(o=>T.push({o,k:kk,why:'ลืมออกงาน'+(kk!==k?' ('+shortDate(kk)+')':'')+' · เข้า '+hm(o.in),edit:true}));
+  forgot(list,k);if(k===key(new Date()))forgot(dayList(b,addDays(k,-1),now),addDays(k,-1));
+  for(const o of list.filter(o=>o.unplanned))T.push({o,k,why:'นอกตาราง · เข้า '+hm(o.in)+' · '+typeOf(b,o),edit:true});
+  $('todoN').textContent=T.length;
+  $('todo').innerHTML=T.map(x=>`<div><span><b>${esc(x.o.s.nick)}</b> · ${esc(x.o.pos)}<small>${esc(x.why)}</small></span>${x.sel?`<select data-abs="${esc(x.o.s.id)}" aria-label="เหตุผล">${REASONS.map(r=>`<option ${((x.o.r.abs||{}).reason||'')===r?'selected':''} value="${esc(r)}">${r||'เลือกเหตุผล'}</option>`).join('')}</select>`:`<button data-edit="${esc(x.o.s.id)}" data-k="${esc(x.k)}">แก้เวลา</button>`}</div>`).join('')||'<p class="note">ไม่มีรายการ</p>';
 }
 
 /* ---------- office ---------- */
 function renderOffice(){
   if(!S.branch||S.role==='kiosk')return;
   const ae=document.activeElement;if(ae&&ae.closest&&ae.closest('#office table'))return;
-  const now=Date.now(),k=S.day,b=S.branch,list=dayList(b,k,now),sm=summarize(list);
+  const now=Date.now(),k=S.day,b=S.branch,fp=$('fPos').value,ft=$('fType').value;
+  const list=dayList(b,k,now).filter(o=>(!fp||o.pos===fp)&&(!ft||typeOf(b,o)===ft)),sm=summarize(list);
   const pct=sm.plan?Math.round(list.filter(o=>o.plan&&o.in).length/sm.plan*100):0;
+  const inNow=list.filter(o=>o.in&&!o.out).length,onPlan=list.filter(o=>o.plan&&now>=o.st&&now<o.en).length;
+  const absN=list.filter(o=>o.isAbs&&!o.leave).length,leaveN=list.filter(o=>o.leave).length;
   $('kpis').innerHTML=[
-    ['hl',sm.show+'<span style="font-size:.45em"> / '+sm.plan+'</span>','เช็คอินแล้ว · '+pct+'% ของแผน'],
-    [sm.late?'bad':'',sm.late,'มาสาย (เกิน '+(+C().grace||0)+' นาที)'],
-    [sm.miss?'bad':'',sm.miss,'ยังไม่มา (กะเริ่มแล้ว)'],
-    [sm.abs?'bad':'',sm.abs,'ขาดงาน / ลา'],
+    ['hl',inNow+'<span style="font-size:.45em"> / '+onPlan+'</span>','อยู่ในงานตอนนี้ / แผนชั่วโมงนี้'],
+    ['',sm.show+'<span style="font-size:.45em"> / '+sm.plan+'</span>','เข้างานวันนี้ · '+pct+'% ของแผน'],
+    [sm.late?'warn':'',sm.late,'มาสาย (เกิน '+(+C().grace||0)+' นาที)'],
+    [sm.miss?'warn':'',sm.miss,'ยังไม่มา (กะเริ่มแล้ว)'],
+    [absN?'bad':'',absN,'ขาดงาน'],
+    ['',leaveN,'ลา / พักร้อน'],
     ['',dur(sm.avg),'ชม.ทำงานเฉลี่ย ('+sm.wN+' คนที่ออกแล้ว)']
   ].map(([c,n,l])=>`<div class="kpi ${c}"><div class="num">${n}</div><p>${l}</p></div>`).join('');
+  renderHourGrid(list,now);renderPosType(b,list);renderTodo(b,k,list,now);
   $('shifts').style.gridTemplateColumns='repeat('+Math.min(3,GROUPS().length)+',minmax(0,1fr))';
   $('shifts').innerHTML=GROUPS().map(g=>{
     const L=list.filter(o=>o.g===g.id);
@@ -264,9 +307,10 @@ async function saveBranches(){
 function parseRoster(txt){const out=[];for(const line of txt.split(/\r?\n/)){const c=line.split('\t');if(c.length<9)continue;const name=(c[2]||'').trim().replace(/\s+/g,' '),pos=(c[4]||'').trim().replace(/\s+/g,' ');if(!name||!pos||name==='ชื่อ-สกุล')continue;const nick=(c[3]||'').trim();const id=(c[1]||'').trim()||'X-'+nick;out.push({id,name,nick,pos,d:c.slice(7,38).map(x=>(x||'').trim())})}return out}
 function rosterInfo(){const b=S.branch;$('rosterInfo').textContent='ตารางกะของ '+brName(b)+' ที่มีในระบบ: '+(Object.keys(S.rosters).filter(k=>k.startsWith(b+'|')).sort().map(k=>k.split('|')[1]+' ('+S.rosters[k].length+' คน'+(S.rosters[k].__db?'':' ตัวอย่างในเว็บ')+')').join(', ')||'ยังไม่มี')}
 let editId=null;
-function openEdit(id){editId=id;const b=S.branch,s=staffById(b,id),k=S.day,r=rows(b,k)[id]||{},h=startOf(codeOf(b,id,k));
+let editK=null;
+function openEdit(id,kk){editId=id;editK=kk||S.day;const b=S.branch,s=staffById(b,id),k=editK,r=rows(b,k)[id]||{},h=startOf(codeOf(b,id,k));
   $('dlgT').textContent=s?s.nick+' · '+s.name:id;$('dlgS').textContent=thDate(k)+(h!=null?' · กะ '+pad(h)+':00':' · ไม่มีกะในตาราง');$('dIn').value=hm(r.in);$('dOut').value=hm(r.out);$('dNote').value=r.note||'';$('dlg').showModal()}
-$('dlgF').addEventListener('submit',e=>{if(e.submitter&&e.submitter.value!=='save')return;const b=S.branch,k=S.day,h=startOf(codeOf(b,editId,k));
+$('dlgF').addEventListener('submit',e=>{if(e.submitter&&e.submitter.value!=='save')return;const b=S.branch,k=editK||S.day,h=startOf(codeOf(b,editId,k));
   const toT=(v,ref)=>{if(!v)return null;const [a,c]=v.split(':').map(Number);const d=parseKey(k);d.setHours(a,c,0,0);let t=d.getTime();if(ref!=null&&t<ref)t+=864e5;return t};
   const base=h!=null?shiftStart(k,h)-4*36e5:null;const tin=toT($('dIn').value,base);const tout=toT($('dOut').value,tin??base);
   writeRec(b,k,editId,{in:tin,out:tout,note:$('dNote').value.trim(),via:'manual'}).catch(()=>{})});
@@ -275,6 +319,7 @@ $('dlgF').addEventListener('submit',e=>{if(e.submitter&&e.submitter.value!=='sav
 const VIEWS={kiosk:['kiosk'],office:['office'],monitor:['monitor'],setup:['setup']};
 function allowed(v){return S.role==='admin'||(S.role==='sup'&&v!=='setup')||(S.role==='kiosk'&&v==='kiosk')}
 function route(){
+  if(SC.b&&SC.t)return;
   let v=(location.hash||'').slice(1);if(!VIEWS[v])v=S.role==='kiosk'?'kiosk':S.role==='admin'?'monitor':'office';
   if(!allowed(v))v=S.role==='kiosk'?'kiosk':'office';
   for(const x of Object.keys(VIEWS))$(x).hidden=x!==v;
@@ -288,17 +333,20 @@ function route(){
 window.addEventListener('hashchange',route);
 function fillBrSel(){const o=S.branches.map(b=>`<option value="${esc(b.id)}">${esc(b.name||b.id)}</option>`).join('');$('impBr').innerHTML=o;$('impBr').disabled=S.role!=='admin';$('brSel').innerHTML=o;$('brSel').value=S.branch||'';$('mBr').innerHTML='<option value="*">ทุกสาขา</option>'+o;$('mBrL').hidden=S.role!=='admin'}
 function setBranch(b){S.branch=b;$('impBr').value=b;try{localStorage.setItem('cfw-branch',b)}catch(e){}$('brSel').value=b;for(const kk of Object.keys(S.subs)){S.subs[kk].stop();delete S.subs[kk]}prune();rosterInfo();renderLive()}
-function applyCfg(){$('appTitle').textContent=C().title||DEF.title;document.title=C().title||DEF.title}
+function applyCfg(){$('fPos').innerHTML='<option value="">ทุกตำแหน่ง</option>'+POS().map(p=>`<option>${esc(p)}</option>`).join('');$('appTitle').textContent=C().title||DEF.title;document.title=C().title||DEF.title}
 
 /* ---------- events ---------- */
 $('kShifts').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;S.kGroup=b.dataset.g;$('q').value='';renderKiosk()});
 $('tiles').addEventListener('click',e=>{const b=e.target.closest('.tile');if(b)pick(b.dataset.id)});
 $('q').addEventListener('input',renderKiosk);
-$('q').addEventListener('keydown',e=>{if(e.key==='Enter'){const s=findStaff($('q').value);if(s)pick(s.id);else{const t=$('tiles').querySelectorAll('.tile');if(t.length===1)pick(t[0].dataset.id);else showPick('<div class="res late">ไม่พบ “'+esc($('q').value)+'” ลองพิมพ์ชื่อเล่นหรือรหัส</div>')}}});
+$('q').addEventListener('keydown',async e=>{if(e.key==='Enter'){let s=findStaff($('q').value);if(!s){await loadPeople(S.branch);s=findStaff($('q').value)}if(s)pick(s.id);else{const t=$('tiles').querySelectorAll('.tile');if(t.length===1)pick(t[0].dataset.id);else showPick('<div class="res late">ไม่พบ “'+esc($('q').value)+'” ลองพิมพ์ชื่อเล่นหรือรหัส</div>')}}});
 $('day').addEventListener('change',()=>{if($('day').value){S.day=$('day').value;prune();renderOffice()}});
 $('toToday').onclick=()=>{S.day=key(new Date());$('day').value=S.day;prune();renderOffice()};
 $('chips').addEventListener('click',e=>{const b=e.target.closest('button');if(b){S.filter=b.dataset.f;renderOffice()}});
 $('list').addEventListener('click',e=>{const b=e.target.closest('[data-edit]');if(b)openEdit(b.dataset.edit)});
+$('todo').addEventListener('click',e=>{const b=e.target.closest('[data-edit]');if(b)openEdit(b.dataset.edit,b.dataset.k)});
+$('todo').addEventListener('change',e=>{const t=e.target,id=t.dataset.abs;if(!id)return;const r=rows(S.branch,S.day)[id]||{};writeRec(S.branch,S.day,id,{abs:{...(r.abs||{}),reason:t.value,at:Date.now()}}).catch(()=>{})});
+$('fPos').addEventListener('change',renderOffice);$('fType').addEventListener('change',renderOffice);
 $('audit').addEventListener('change',e=>{const t=e.target,id=t.dataset.abs||t.dataset.absn;if(!id)return;const r=rows(S.branch,S.day)[id]||{};const abs={...(r.abs||{})};if(t.dataset.abs)abs.reason=t.value;else abs.note=t.value.trim();abs.at=Date.now();writeRec(S.branch,S.day,id,{abs}).then(()=>t.blur()).catch(()=>{})});
 $('loadMon').onclick=loadMonth;
 $('copyCsv').onclick=async()=>{const list=dayList(S.branch,S.day,Date.now()).filter(o=>o.plan||o.in);const csv=['สาขา,วันที่,รหัส,ชื่อเล่น,ชื่อ,ตำแหน่ง,กลุ่ม,กะ,เข้า,ออก,ชม.ทำงาน,สาย(นาที),สถานะ,เหตุผล'].concat(list.map(o=>[brName(S.branch),S.day,o.s.id,o.s.nick,o.s.name,o.s.pos,o.pos,o.code,hm(o.in),hm(o.out),o.work!=null?dur(o.work):'',o.isLate?o.late:'',o.tag[1],(o.r.abs||{}).reason||''].map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(','))).join('\n');try{await navigator.clipboard.writeText(csv);$('copied').textContent='คัดลอกแล้ว วางใน Excel/Google Sheets ได้เลย'}catch(e){$('copied').textContent='คัดลอกไม่ได้ในเบราว์เซอร์นี้'}};
@@ -340,6 +388,93 @@ $('sBr').addEventListener('click',async e=>{const tr=e.target.closest('tr');if(e
 function logout(){try{localStorage.removeItem('cfw-code')}catch(e){}API.code='';S.role=null;for(const kk of Object.keys(S.subs)){S.subs[kk].stop();delete S.subs[kk]}$('gate').hidden=false;$('gateM').textContent='';$('gateC').value=''}
 $('logout').onclick=logout;
 
+
+/* ---------- QR หน้าประตู (เปลี่ยนทุก 30 วินาที) ---------- */
+const QR={t:null,exp:0,br:null,busy:false};
+function drawQR(u){try{const q=qrcode(0,'M');q.addData(u);q.make();$('qrBox').innerHTML=q.createSvgTag({cellSize:6,margin:0,scalable:true})}catch(e){$('qrBox').textContent='สร้าง QR ไม่ได้'}}
+async function qrTick(){
+  if(!S.role||!S.branch||$('kiosk').hidden||document.hidden)return;
+  if(!QR.busy&&(QR.br!==S.branch||Date.now()>=QR.exp)){QR.busy=true;
+    try{const j=await call({op:'qr',branch:S.branch});QR.t=j.t;QR.br=S.branch;QR.exp=j.exp+(Date.now()-j.now);drawQR(location.origin+'/?b='+encodeURIComponent(S.branch)+'&t='+encodeURIComponent(j.t))}
+    catch(e){QR.exp=Date.now()+5000;$('qrBox').innerHTML='<p style="padding:10px">สร้าง QR ไม่ได้<br>'+esc(e.message)+'</p>'}
+    QR.busy=false}
+  const left=Math.max(0,Math.ceil((QR.exp-Date.now())/1000));$('qSec').textContent=left;$('qBar').style.width=Math.min(100,left/30*100)+'%';
+}
+setInterval(qrTick,1000);
+
+/* ---------- มือถือพนักงาน: หน้าหลังสแกน QR ---------- */
+const SC={b:null,t:null,type:'ประจำ',j:null};
+const getMe=()=>{try{return JSON.parse(localStorage.getItem('cfw-me')||'null')}catch(e){return null}};
+const setMe=m=>{try{m?localStorage.setItem('cfw-me',JSON.stringify(m)):localStorage.removeItem('cfw-me')}catch(e){}};
+const scB=h=>{$('scBody').innerHTML=h};
+const hmm=m=>m==null?'-':Math.floor(m/60)+':'+pad(m%60);
+function scErr(e){
+  if(e.code==='qr'){$('scTitle').textContent='QR หมดอายุ';scB(`<div class="okTick late">!</div><p class="center" style="font-size:20px">${esc(e.message)}</p><p class="center note">QR ที่หน้าประตูเปลี่ยนทุก 30 วินาที สแกนจากจอจริงเท่านั้น</p>`);return}
+  if(e.code==='reg'){setMe(null);return scLoad()}
+  scB(`<div class="res late">${esc(e.message)}</div><button id="scRetry">ลองใหม่</button>`);$('scRetry').onclick=scLoad;
+}
+async function scLoad(){
+  const me=getMe();scB('<p class="hint">กำลังโหลด…</p>');
+  let j;try{j=await call({op:'scan',b:SC.b,t:SC.t,emp:me&&me.emp||''})}catch(e){return scErr(e)}
+  SC.j=j;$('scBr').textContent=j.branch.name;
+  if(j.me)scReady(j);else{if(j.unknown)setMe(null);scReg(j)}
+}
+function scReg(j){
+  $('scTitle').textContent='ลงชื่อครั้งแรก';const daily=SC.type==='รายวัน';
+  scB(`<p class="note" style="margin:0">กรอกครั้งเดียว มือถือเครื่องนี้จะจำคุณไว้ ครั้งต่อไปสแกนแล้วกดปุ่มเดียว</p>
+  <div><div class="note">ประเภท</div><div class="seg" id="scSeg">${TYPES.map(t=>`<button type="button" aria-pressed="${t===SC.type}" data-t="${t}">${t}</button>`).join('')}</div></div>
+  <label>ตำแหน่ง<select id="scPos"><option value="">— เลือก —</option>${j.positions.map(p=>`<option>${esc(p)}</option>`).join('')}</select></label>
+  ${daily?`<label>ชื่อ-นามสกุล<input id="scName" autocomplete="name" placeholder="เช่น สมชาย ใจดี"></label><p class="note" style="margin:0">ระบบจะออกรหัสชั่วคราว D-xxxx ให้</p>`
+  :`<label>รหัสพนักงาน 8 หลัก<input id="scEmp" inputmode="numeric" maxlength="8" placeholder="เช่น 20287918" style="letter-spacing:.15em;font-size:20px"></label><label>ชื่อเล่น<input id="scNick" placeholder="เช่น จิ๊บ"></label>`}
+  <p class="note" id="scMsg" style="margin:0;color:var(--red)"></p>
+  <button class="pri sGo" id="scGo" style="margin-top:auto">เข้างาน</button>`);
+  $('scSeg').onclick=e=>{const b=e.target.closest('button');if(b){SC.type=b.dataset.t;scReg(j)}};
+  $('scGo').onclick=async()=>{
+    const reg={type:SC.type,pos:$('scPos').value};
+    if(daily)reg.name=$('scName').value.trim();else{reg.emp=$('scEmp').value.trim();reg.nick=$('scNick').value.trim()}
+    if(!reg.pos)return $('scMsg').textContent='เลือกตำแหน่งก่อน';
+    if(daily&&reg.name.length<2)return $('scMsg').textContent='ใส่ชื่อ-นามสกุลก่อน';
+    if(!daily&&!/^\d{8}$/.test(reg.emp))return $('scMsg').textContent='รหัสพนักงานต้องเป็นตัวเลข 8 หลัก';
+    if(!daily&&!reg.nick)return $('scMsg').textContent='ใส่ชื่อเล่นก่อน';
+    $('scGo').disabled=true;$('scGo').textContent='กำลังบันทึก…';
+    try{const r=await call({op:'self',b:SC.b,t:SC.t,reg});setMe({emp:r.emp,nick:r.me.nick});scDone(r,daily)}catch(e){if(e.code)return scErr(e);$('scMsg').textContent=e.message;$('scGo').disabled=false;$('scGo').textContent='เข้างาน'}
+  };
+}
+function scReady(j){
+  const me=j.me,n=j.next,L=n.len||LEN();
+  $('scTitle').textContent=n.act==='out'?'ออกงาน':'เข้างาน';
+  const sh=n.h==null?'ไม่มีกะในตารางวันนี้':'กะ '+pad(n.h)+':00–'+pad((n.h+L)%24)+':00';
+  const worked=n.act==='out'&&n.in?' · ทำงานมาแล้ว '+hmm(Math.round((Date.now()-n.in)/6e4))+' ชม.':'';
+  scB(`<div><h2 style="font-size:28px">สวัสดี ${esc(me.nick||me.emp)}</h2><p class="note" style="margin:4px 0 0">${esc(me.pos)} · ${esc(me.type)} · ${esc(me.emp)}<br>${esc(sh)}${n.act==='out'?'<br>เข้างาน '+hm(n.in)+esc(worked):''}</p></div>
+  <div class="sBig" id="scClock">${hm(Date.now())}</div><p class="center note" style="margin:0">ระบบใช้เวลาจากเซิร์ฟเวอร์</p>
+  ${n.act==='done'?`<div class="res info">วันนี้ลงเวลาครบแล้ว เข้า ${hm(n.in)} ออก ${hm(n.out)}</div>`:`<button class="pri sGo ${n.act==='out'?'out':''}" id="scGo">${n.act==='out'?'ออกงาน':'เข้างาน'}</button>`}
+  <p class="note" id="scMsg" style="margin:0;color:var(--red)"></p>
+  <div class="row"><button id="scHist" style="flex:1">ของฉัน</button><button id="scNot" style="flex:1">ไม่ใช่ฉัน</button></div>`);
+  $('scHist').onclick=()=>scHist(j);
+  $('scNot').onclick=()=>{setMe(null);SC.type='ประจำ';scReg(j)};
+  if($('scGo'))$('scGo').onclick=async()=>{$('scGo').disabled=true;try{const r=await call({op:'self',b:SC.b,t:SC.t,emp:me.emp});scDone(r)}catch(e){if(e.code)return scErr(e);$('scMsg').textContent=e.message;$('scGo').disabled=false}};
+}
+function scDone(r,isNew){
+  const late=r.act==='in'&&r.late>0;$('scTitle').textContent=r.act==='in'?'เข้างานแล้ว':'ออกงานแล้ว';
+  const msg=r.act==='in'?(r.h==null?'เข้างาน · ไม่มีกะในตาราง (แจ้งหัวหน้า)':late?'เข้างาน · สาย '+r.late+' นาที':'เข้างาน · ตรงเวลา'):'ออกงาน · ทำงาน '+hmm(r.worked)+' ชม.';
+  scB(`<div class="okTick ${late?'late':''}">${late?'!':'✓'}</div><div class="sBig">${hm(r.t)}</div><p class="center" style="font-size:20px;margin:0">${esc(msg)}</p>
+  <p class="center note" style="margin:0">${esc(r.me.nick)} · ${esc(r.me.pos)} · ${esc(r.branch.name)}</p>
+  ${isNew&&String(r.emp).startsWith('D-')?`<div class="tempCode"><span class="note">รหัสชั่วคราวของคุณ</span><b>${esc(r.emp)}</b><span class="note">ถ้าไม่มีมือถือ พิมพ์รหัสนี้ที่จอหน้าประตูได้</span></div>`:''}
+  <button id="scHist" style="margin-top:auto">ของฉัน</button>`);
+  $('scHist').onclick=()=>scLoad().then(()=>SC.j&&SC.j.me&&scHist(SC.j));
+}
+function scHist(j){
+  $('scTitle').textContent='ของฉัน';const H=j.hist||[];const lateN=H.filter(x=>x.late>0).length;
+  scB(`<p class="note" style="margin:0">${esc(j.me.nick)} · 7 วันล่าสุด</p><div class="hist">${H.map(x=>{const off=startOf(x.code)==null;const tag=x.in?(x.out?(x.late?`<span class="tag late">สาย ${x.late} น.</span>`:'<span class="tag ok">ตรงเวลา</span>'):'<span class="tag ex">ทำงาน</span>'):(off?`<span class="tag wait">${esc(x.code||'-')}</span>`:(x.k===key(new Date())?'<span class="tag wait">รอ</span>':'<span class="tag abs">ไม่มา</span>'));return `<div><span>${esc(shortDate(x.k))}</span><span>${x.in?hm(x.in)+'–'+(x.out?hm(x.out):''):(off?'หยุด':'-')}</span>${tag}</div>`}).join('')}</div>
+  ${lateN?`<div class="res late" style="font-size:16px">สาย ${lateN} ครั้งใน 7 วัน</div>`:''}<button id="scBack" style="margin-top:auto">กลับ</button>`);
+  $('scBack').onclick=scLoad;
+}
+function scanMode(){
+  const qs=new URLSearchParams(location.search);SC.b=qs.get('b');SC.t=qs.get('t');if(!SC.b||!SC.t)return false;
+  document.querySelector('header').style.display='none';$('gate').hidden=true;for(const v of Object.keys(VIEWS))$(v).hidden=true;$('scan').hidden=false;
+  scLoad();setInterval(()=>{const c=$('scClock');if(c)c.textContent=hm(Date.now())},5000);return true;
+}
+
 /* ---------- start ---------- */
 async function login(code){
   API.code=code;let j;
@@ -354,8 +489,9 @@ async function login(code){
 }
 $('gateF').addEventListener('submit',e=>{e.preventDefault();login($('gateC').value.trim())});
 $('day').value=S.day;$('mon').value=S.day.slice(0,7);$('impMon').value=S.day.slice(0,7);$('mDay').value=S.day;
-renderRecent();login(API.code);
-setInterval(()=>{if(!S.role)return;renderKiosk();if(!document.querySelector('dialog[open]'))renderOffice()},20000);
+renderRecent();const SCAN=scanMode();if(!SCAN)login(API.code);
+setInterval(()=>{if(SCAN||!S.role)return;renderKiosk();if(!document.querySelector('dialog[open]'))renderOffice()},20000);
+setInterval(()=>{if(S.role&&S.branch&&!document.hidden)loadPeople(S.branch)},60000);
 setInterval(()=>{if(S.role&&!$('monitor').hidden&&!document.hidden)loadMonitor()},120000);
 setInterval(()=>{const n=new Date();$('clock').textContent=pad(n.getHours())+':'+pad(n.getMinutes())},1000);
 }

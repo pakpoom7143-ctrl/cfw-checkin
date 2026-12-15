@@ -1,10 +1,12 @@
 // API กลางระหว่างหน้าเว็บกับ Supabase
+import crypto from 'node:crypto';
+import fs from 'node:fs';
 // สิทธิ์: admin (ACCESS_CODE ใน Vercel = HO) | sup (PIN หัวหน้าสาขา) | kiosk (PIN จุดลงเวลาของสาขา)
 const URL_ = (process.env.SUPABASE_URL || '').replace(/\/$/, '');
 const KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
 const CODE = process.env.ACCESS_CODE || '';
 const B = '[a-z0-9-]{1,24}';
-const PATH_RE = new RegExp(`^(g/(branches|settings)|b/${B}/(att/\\d{4}-\\d{2}-\\d{2}|roster/\\d{4}-\\d{2}))$`);
+const PATH_RE = new RegExp(`^(g/(branches|settings)|b/${B}/(att/\\d{4}-\\d{2}-\\d{2}|roster/\\d{4}-\\d{2}|people))$`);
 const EMP_RE = /^[A-Za-z0-9฀-๿_.-]{1,40}$/;
 
 async function sb(path, init = {}) {
@@ -29,6 +31,69 @@ function distM(a, b, c, d) {
   return 2 * R * Math.asin(Math.sqrt(h));
 }
 
+
+// ---------- เวลาไทย / ตารางกะ (ใช้กับการสแกน QR) ----------
+const TZ = 7 * 3600e3;
+const bkKey = t => new Date(t + TZ).toISOString().slice(0, 10);
+const addK = (k, n) => bkKey(Date.parse(k + 'T12:00:00+07:00') + n * 864e5);
+const sStart = (k, h) => Date.parse(k + 'T00:00:00+07:00') + h * 36e5;
+const startOf = c => { const m = /^W?(\d{1,2})$/.exec(String(c || '').trim()); return m ? +m[1] : null; };
+const hmTH = t => new Date(t).toLocaleTimeString('th-TH', { timeZone: 'Asia/Bangkok', hour: '2-digit', minute: '2-digit' });
+const TYPES = ['ประจำ', 'สัญญา', 'รายวัน'];
+let DEF_ROSTER = null;
+try { DEF_ROSTER = JSON.parse(fs.readFileSync(new URL('../src/roster-cfw-2026-12.json', import.meta.url), 'utf8')); } catch { DEF_ROSTER = null; }
+// QR เปลี่ยนทุก 30 วินาที รับรหัสย้อนหลังได้ 2 นาที (เผื่อคนกรอกข้อมูลครั้งแรก)
+const SLOT = 30000;
+const slotOf = t => Math.floor(t / SLOT);
+const qrTok = (br, s) => crypto.createHmac('sha256', KEY + '|qr').update(br + '|' + s).digest('base64url').slice(0, 12);
+function qrOk(br, t) { const s = slotOf(Date.now()); for (let i = 0; i <= 4; i++) if (t === qrTok(br, s - i)) return true; return false; }
+async function getRoster(br, m) {
+  const d = await getDoc(`b/${br}/roster/${m}`);
+  if (d && Array.isArray(d.staff)) return d.staff;
+  return br === 'cfw' && m === '2026-12' && Array.isArray(DEF_ROSTER) ? DEF_ROSTER : [];
+}
+async function getMany(paths) {
+  if (!paths.length) return {};
+  const rows = await sb('kv?select=path,data&path=in.(' + paths.map(p => encodeURIComponent('"' + p + '"')).join(',') + ')');
+  const o = {}; for (const r of rows || []) o[r.path] = r.data; return o;
+}
+// ดูว่ากดครั้งนี้คือ เข้างาน หรือ ออกงาน (เหมือนหน้าจุดลงเวลา)
+async function personState(br, emp, now) {
+  const t = bkKey(now), y = addK(t, -1), L = 9;
+  const ms = [...new Set([t.slice(0, 7), y.slice(0, 7)])];
+  const [rs, docs, st, ppl] = await Promise.all([
+    Promise.all(ms.map(m => getRoster(br, m))),
+    getMany([`b/${br}/att/${t}`, `b/${br}/att/${y}`]), getDoc('g/settings'), getDoc(`b/${br}/people`)]);
+  const len = +((st || {}).len) || L, grace = +((st || {}).grace ?? 5);
+  const roster = {}; ms.forEach((m, i) => { roster[m] = rs[i]; });
+  const staff = rs.flat().find(s => s.id === emp) || null;
+  const codeOf = k => { const s = (roster[k.slice(0, 7)] || []).find(x => x.id === emp); return s ? (s.d[+k.slice(8) - 1] || '') : ''; };
+  const rowOf = k => (((docs[`b/${br}/att/${k}`] || {}).rows) || {})[emp] || null;
+  const th = startOf(codeOf(t)), tst = th == null ? null : sStart(t, th);
+  let d = null;
+  for (const k of [t, y]) { const r = rowOf(k); if (r && r.in && !r.out) { const h = startOf(codeOf(k)); const en = h == null ? r.in + len * 36e5 : sStart(k, h) + len * 36e5; if (now < en + 3 * 36e5 && (k === t || tst == null || now < tst - 2 * 36e5)) { d = { act: 'out', k, h, r }; break; } } }
+  if (!d) for (const k of [t, y]) { const h = startOf(codeOf(k)); if (h == null) continue; const s0 = sStart(k, h); if (now >= s0 - 4 * 36e5 && now <= s0 + len * 36e5) { const r = rowOf(k); d = r && r.in && r.out ? { act: 'done', k, h, r } : { act: 'in', k, h, r }; break; } }
+  if (!d) { const r = rowOf(t); d = r && r.in && r.out ? { act: 'done', k: t, h: null, r } : { act: 'in', k: t, h: null, r }; }
+  const prof = ((ppl || {}).list || {})[emp] || null;
+  return { ...d, len, grace, staff, prof, codeOf };
+}
+function profileOut(emp, s) {
+  const p = s.prof || {}, r = s.staff;
+  return { emp, nick: (r && r.nick) || p.nick || '', name: (r && r.name) || p.name || '', pos: (r && r.pos) || p.pos || '', type: p.type || (emp.startsWith('D-') ? 'รายวัน' : 'ประจำ'), inRoster: !!r };
+}
+async function history(br, emp, now, s) {
+  const t = bkKey(now), ks = Array.from({ length: 7 }, (_, i) => addK(t, -i));
+  const ms = [...new Set(ks.map(k => k.slice(0, 7)))];
+  const [docs, rs] = await Promise.all([getMany(ks.map(k => `b/${br}/att/${k}`)), Promise.all(ms.map(m => getRoster(br, m)))]);
+  const ro = {}; ms.forEach((m, i) => { ro[m] = rs[i]; });
+  return ks.map(k => {
+    const st = (ro[k.slice(0, 7)] || []).find(x => x.id === emp); const code = st ? (st.d[+k.slice(8) - 1] || '') : '';
+    const r = ((docs[`b/${br}/att/${k}`] || {}).rows || {})[emp] || {}; const h = startOf(code);
+    const late = r.in && h != null ? Math.round((r.in - sStart(k, h)) / 6e4) : null;
+    return { k, code, in: r.in || null, out: r.out || null, late: late != null && late > s.grace ? late : 0 };
+  });
+}
+
 async function auth(code) {
   if (!code) return null;
   if (code === CODE) return { role: 'admin', branch: null };
@@ -50,6 +115,62 @@ export default async function handler(req, res) {
   let b;
   try { b = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {}); } catch { return res.status(400).json({ error: 'bad json' }); }
   try {
+
+    // ---------- ช่องทางสาธารณะ: มือถือพนักงานที่สแกน QR หน้าประตู (ไม่ต้องใช้รหัส) ----------
+    if (b.op === 'scan' || b.op === 'self') {
+      const br = String(b.b || ''), tk = String(b.t || '');
+      if (!new RegExp('^' + B + '$').test(br)) return res.status(400).json({ error: 'QR ไม่ถูกต้อง', code: 'qr' });
+      const list = ((await getDoc('g/branches')) || {}).list || [];
+      const conf = list.find(x => x.id === br) || (br === 'cfw' && !list.length ? { id: 'cfw', name: 'Fulfilment CFW' } : null);
+      if (!conf) return res.status(400).json({ error: 'ไม่พบสาขานี้', code: 'qr' });
+      if (!qrOk(br, tk)) return res.status(403).json({ error: 'QR หมดอายุ สแกนใหม่ที่หน้าจอหน้าประตู', code: 'qr' });
+      const now = Date.now();
+      const st = (await getDoc('g/settings')) || {};
+      const positions = (st.positions || []).filter(p => String(p.kw).trim() !== '*').map(p => p.name);
+      const base = { branch: { id: br, name: conf.name || br }, positions: positions.length ? positions : ['Picker', 'Loader', 'Planner/Sup', 'Support'], now };
+      let emp = String(b.emp || '');
+      if (b.op === 'scan') {
+        if (!emp) return res.json(base);
+        if (!EMP_RE.test(emp)) return res.status(400).json({ error: 'รหัสไม่ถูกต้อง' });
+        const s = await personState(br, emp, now);
+        if (!s.staff && !s.prof) return res.json({ ...base, me: null, unknown: true });
+        return res.json({ ...base, me: profileOut(emp, s), next: { act: s.act, k: s.k, h: s.h, in: (s.r || {}).in || null, out: (s.r || {}).out || null, len: s.len }, hist: await history(br, emp, now, s) });
+      }
+      // op self: ลงชื่อครั้งแรก (ถ้ามี reg) แล้วลงเวลา
+      const reg = b.reg && typeof b.reg === 'object' ? b.reg : null;
+      const clean = v => String(v || '').replace(/[<>]/g, '').trim().slice(0, 60);
+      let regRec = null;
+      if (reg) {
+        const type = TYPES.includes(reg.type) ? reg.type : null, pos = clean(reg.pos);
+        if (!type || !pos) return res.status(400).json({ error: 'เลือกประเภทและตำแหน่งก่อน' });
+        if (type === 'รายวัน') {
+          const name = clean(reg.name); if (name.length < 2) return res.status(400).json({ error: 'ใส่ชื่อ-นามสกุลก่อน' });
+          const ppl = (await getDoc(`b/${br}/people`)) || {}; let seq = +ppl.seq || 0;
+          do { seq++; emp = 'D-' + String(seq).padStart(4, '0'); } while ((ppl.list || {})[emp]);
+          regRec = { type, pos, name, nick: clean(reg.nick) || name.split(' ')[0], at: now };
+          await merge(`b/${br}/people`, { seq, list: { [emp]: regRec } });
+        } else {
+          emp = String(reg.emp || '').trim(); const nick = clean(reg.nick);
+          if (!/^\d{8}$/.test(emp)) return res.status(400).json({ error: 'รหัสพนักงานต้องเป็นตัวเลข 8 หลัก' });
+          if (!nick) return res.status(400).json({ error: 'ใส่ชื่อเล่นก่อน' });
+          regRec = { type, pos, nick, at: now };
+          await merge(`b/${br}/people`, { list: { [emp]: regRec } });
+        }
+      }
+      if (!EMP_RE.test(emp)) return res.status(400).json({ error: 'ยังไม่ได้ลงชื่อ' });
+      const s = await personState(br, emp, now);
+      if (!s.staff && !s.prof) return res.status(404).json({ error: 'ไม่พบข้อมูลของคุณ ลงชื่อใหม่อีกครั้ง', code: 'reg' });
+      if (s.act === 'done') return res.status(409).json({ error: 'วันนี้ลงเวลาครบแล้ว เข้า ' + hmTH(s.r.in) + ' ออก ' + hmTH(s.r.out) });
+      if (s.act === 'in' && s.r && s.r.in) return res.status(409).json({ error: 'เข้างานไปแล้วเวลา ' + hmTH(s.r.in) + ' ให้หัวหน้าแก้เวลาออกงาน' });
+      const me = profileOut(emp, s);
+      const rec = s.act === 'in'
+        ? { in: now, via: 'qr', type: me.type, pos: me.pos, nick: me.nick, ...(me.name ? { name: me.name } : {}), ...(s.h == null ? { off: true } : {}) }
+        : { out: now, viaOut: 'qr' };
+      await merge(`b/${br}/att/${s.k}`, { date: s.k, m: s.k.slice(0, 7), branch: br, rows: { [emp]: rec } });
+      const late = s.act === 'in' && s.h != null ? Math.round((now - sStart(s.k, s.h)) / 6e4) : null;
+      const worked = s.act === 'out' ? Math.round((now - s.r.in) / 6e4) : null;
+      return res.json({ ok: true, emp, me, act: s.act, t: now, h: s.h, len: s.len, late: late != null && late > s.grace ? late : 0, worked, branch: base.branch });
+    }
     const u = await auth(String(req.headers['x-access-code'] || ''));
     if (!u) return res.status(401).json({ error: 'รหัสเข้าใช้ไม่ถูกต้อง' });
 
@@ -58,6 +179,14 @@ export default async function handler(req, res) {
       const list = (br && br.list) || [];
       return res.json({ role: u.role, branch: u.branch, now: Date.now(), settings: st || {},
         branches: u.role === 'admin' ? list : list.filter(x => x.id === u.branch).map(publicBranch) });
+    }
+
+    if (b.op === 'qr') {
+      const br = String(b.branch || '');
+      if (u.role !== 'admin' && br !== u.branch) return res.status(403).json({ error: 'ไม่มีสิทธิ์' });
+      if (!new RegExp('^' + B + '$').test(br)) return res.status(400).json({ error: 'bad request' });
+      const now = Date.now(), sl = slotOf(now);
+      return res.json({ t: qrTok(br, sl), exp: (sl + 1) * SLOT, now });
     }
     if (b.op === 'get') {
       if (!PATH_RE.test(b.path || '') || !canRead(u, b.path)) return res.status(403).json({ error: 'ไม่มีสิทธิ์' });
