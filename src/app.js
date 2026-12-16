@@ -336,22 +336,23 @@ $('dlgF').addEventListener('submit',e=>{if(e.submitter&&e.submitter.value!=='sav
   writeRec(b,k,editId,{in:tin,out:tout,note:$('dNote').value.trim(),via:'manual'}).catch(()=>{})});
 
 /* ---------- routing / roles ---------- */
-const VIEWS={kiosk:['kiosk'],office:['office'],monitor:['monitor'],setup:['setup']};
+const VIEWS={kiosk:['kiosk'],office:['office'],monitor:['monitor'],report:['report'],setup:['setup']};
 function allowed(v){return S.role==='admin'||(S.role==='sup'&&v!=='setup')||(S.role==='kiosk'&&v==='kiosk')}
 function route(){
   if(SC.b&&SC.t)return;
   let v=(location.hash||'').slice(1);if(!VIEWS[v])v=S.role==='kiosk'?'kiosk':S.role==='admin'?'monitor':'office';
   if(!allowed(v))v=S.role==='kiosk'?'kiosk':'office';
   for(const x of Object.keys(VIEWS))$(x).hidden=x!==v;
-  for(const [id,x] of [['navK','kiosk'],['navO','office'],['navM','monitor'],['navS','setup']]){$(id).hidden=!allowed(x);if(x===v)$(id).setAttribute('aria-current','page');else $(id).removeAttribute('aria-current')}
-  $('brSel').hidden=S.role!=='admin'||v==='monitor'||v==='setup';
+  for(const [id,x] of [['navK','kiosk'],['navO','office'],['navM','monitor'],['navR','report'],['navS','setup']]){$(id).hidden=!allowed(x);if(x===v)$(id).setAttribute('aria-current','page');else $(id).removeAttribute('aria-current')}
+  $('brSel').hidden=S.role!=='admin'||v==='monitor'||v==='setup'||v==='report';
+  if(v==='report')initReport();
   if(v==='kiosk')setTimeout(()=>$('q').focus(),50);
   if(v==='monitor')loadMonitor();
   if(v==='setup')renderSetup();
   if(v==='office')renderOffice();
 }
 window.addEventListener('hashchange',route);
-function fillBrSel(){const o=S.branches.map(b=>`<option value="${esc(b.id)}">${esc(b.name||b.id)}</option>`).join('');$('impBr').innerHTML=o;$('impBr').disabled=S.role!=='admin';$('brSel').innerHTML=o;$('brSel').value=S.branch||'';$('mBr').innerHTML='<option value="*">ทุกสาขา</option>'+o;$('mBrL').hidden=S.role!=='admin'}
+function fillBrSel(){const o=S.branches.map(b=>`<option value="${esc(b.id)}">${esc(b.name||b.id)}</option>`).join('');$('impBr').innerHTML=o;$('impBr').disabled=S.role!=='admin';$('brSel').innerHTML=o;$('brSel').value=S.branch||'';$('mBr').innerHTML='<option value="*">ทุกสาขา</option>'+o;$('rBr').innerHTML=(S.role==='admin'?'<option value="*">ทุกสาขา</option>':'')+o;$('rBrL').style.display=S.role==='admin'?'':'none';$('mBrL').style.display=S.role==='admin'?'':'none';$('mBrL').hidden=S.role!=='admin'}
 function setBranch(b){S.branch=b;$('impBr').value=b;try{localStorage.setItem('cfw-branch',b)}catch(e){}$('brSel').value=b;for(const kk of Object.keys(S.subs)){S.subs[kk].stop();delete S.subs[kk]}prune();rosterInfo();renderLive()}
 function applyCfg(){$('fPos').innerHTML='<option value="">ทุกตำแหน่ง</option>'+POS().map(p=>`<option>${esc(p)}</option>`).join('');$('appTitle').textContent=C().title||DEF.title;document.title=C().title||DEF.title}
 
@@ -408,6 +409,78 @@ $('sBr').addEventListener('click',async e=>{const tr=e.target.closest('tr');if(e
 function logout(){try{localStorage.removeItem('cfw-code')}catch(e){}API.code='';S.role=null;for(const kk of Object.keys(S.subs)){S.subs[kk].stop();delete S.subs[kk]}$('gate').hidden=false;$('gateM').textContent='';$('gateC').value=''}
 $('logout').onclick=logout;
 
+
+
+/* ---------- Report (หัวหน้า: สาขาตัวเอง · HO: ทุกสาขา) ---------- */
+const RST=[['ok','ปกติ'],['late','สาย'],['swap','สลับกะ'],['ex','นอกตาราง'],['miss','ลืมออกงาน'],['abs','ขาดงาน'],['leave','ลา / พักร้อน'],['wait','ยังไม่มา / รอเข้างาน']];
+const RSTN=Object.fromEntries(RST);
+const R={rows:[],sort:null};
+function initReport(){
+  if(!$('rFrom').value){const t=key(new Date());$('rTo').value=t;$('rFrom').value=t.slice(0,8)+'01'}
+  $('rPos').innerHTML='<option value="">ทุกตำแหน่ง</option>'+POS().map(p=>`<option>${esc(p)}</option>`).join('');
+  if($('rSt').options.length<2)$('rSt').innerHTML='<option value="">ทุกสถานะ</option>'+RST.map(([k,n])=>`<option value="${k}">${n}</option>`).join('');
+  if(S.role!=='admin')$('rBr').value=S.branch;
+}
+function repStatus(o,now){
+  const r=o.r||{};
+  if(r.in&&o.plan&&(Math.abs(r.in-o.st)>3*36e5||((r.abs||{}).reason==='สลับกะ')))return 'swap';
+  if((r.abs||{}).reason==='สลับกะ')return 'swap';
+  if(r.in&&!r.out&&now>(o.plan?o.en:r.in+LEN()*36e5)+36e5)return 'miss';
+  if(o.unplanned)return 'ex';
+  if(r.in)return o.isLate?'late':'ok';
+  if(o.leave)return 'leave';
+  if(o.isAbs)return 'abs';
+  if(o.plan)return 'wait';
+  return null;
+}
+async function loadReport(){
+  let f=$('rFrom').value,t=$('rTo').value;if(!f||!t)return $('rMsg').textContent='เลือกช่วงวันที่ก่อน';if(f>t)[f,t]=[t,f];
+  const today=key(new Date());if(t>today)t=today;
+  const nd=Math.round((parseKey(t)-parseKey(f))/864e5)+1;if(nd>93)return $('rMsg').textContent='เลือกได้ไม่เกิน 93 วันต่อครั้ง';
+  const scope=S.role==='admin'?($('rBr').value||'*'):S.branch;
+  $('rMsg').textContent='กำลังโหลด…';$('rLoad').disabled=true;
+  const months=[];for(let m=f.slice(0,7);m<=t.slice(0,7);){months.push(m);const [y,mm]=m.split('-').map(Number);m=mm===12?(y+1)+'-01':y+'-'+pad(mm+1)}
+  let days={};
+  try{for(const m of months)Object.assign(days,await loadMonthData(scope,m));
+    const brs=scope==='*'?S.branches.map(b=>b.id):[scope];await Promise.all(brs.map(b=>S.people[b]?null:loadPeople(b)));
+    if(scope==='*'||scope==='cfw')for(const kk of Object.keys(DEFAULT_ROSTER))if(!S.rosters[kk])S.rosters[kk]=DEFAULT_ROSTER[kk];
+    const now=Date.now(),rows=[];
+    withDays(days,()=>{for(const b of brs)for(let k=f;k<=t;k=addDays(k,1)){if(!days[b+'|'+k])S.days[b+'|'+k]={};
+      for(const o of dayList(b,k,now)){const st=repStatus(o,now);if(!st)continue;const r=o.r||{};
+        rows.push({b,br:brName(b),k,id:o.s.id,nick:o.s.nick,name:o.s.name,pos:o.s.pos||'',grp:o.pos,type:typeOf(b,o),code:o.code||'',
+          shift:o.h!=null?pad(o.h)+':00–'+pad((o.h+LEN())%24)+':00':'',in:r.in||null,out:r.out||null,work:r.in&&r.out?Math.round(Math.min(Math.max(0,(r.out-r.in)/6e4),20*60)):null,
+          late:st==='late'?o.late:0,early:o.early||0,st,reason:(r.abs||{}).reason||'',note:[r.note,(r.abs||{}).note].filter(Boolean).join(' / '),via:r.via||''})}}});
+    R.rows=rows;R.f=f;R.t=t;R.scope=scope;$('rMsg').textContent='อัปเดต '+hm(Date.now())+' · '+rows.length+' แถว';renderReport();
+  }catch(e){$('rMsg').textContent='โหลดไม่สำเร็จ: '+e.message}
+  $('rLoad').disabled=false;
+}
+function repFiltered(){const p=$('rPos').value,st=$('rSt').value;return R.rows.filter(r=>(!p||r.grp===p)&&(!st||r.st===st))}
+function repPeople(rows){const m=new Map();for(const r of rows){const kk=r.b+'|'+r.id;const a=m.get(kk)||{br:r.br,id:r.id,nick:r.nick,name:r.name,pos:r.pos,type:r.type,days:0,ok:0,late:0,lateMin:0,swap:0,ex:0,miss:0,abs:0,leave:0,work:0,wN:0};
+  a.days++;a[r.st]=(a[r.st]||0)+1;if(r.st==='late')a.lateMin+=r.late;if(r.work!=null){a.work+=r.work;a.wN++}m.set(kk,a)}return [...m.values()]}
+function renderReport(){
+  if(!R.f)return;
+  const rows=repFiltered(),c=k=>rows.filter(r=>r.st===k).length,w=rows.filter(r=>r.work!=null);
+  $('rKpis').innerHTML=[['hl',rows.filter(r=>r.in).length,'ครั้งที่เข้างาน'],['',c('ok'),'ปกติ'],[c('late')?'warn':'',c('late'),'สาย'],['',c('swap'),'สลับกะ'],['',c('ex'),'นอกตาราง'],[c('miss')?'warn':'',c('miss'),'ลืมออกงาน'],[c('abs')?'bad':'',c('abs'),'ขาดงาน'],['',c('leave'),'ลา / พักร้อน'],['',dur(w.length?w.reduce((a,r)=>a+r.work,0)/w.length:null),'ชม.ทำงานเฉลี่ย/ครั้ง']]
+    .map(([cl,n,l])=>`<div class="kpi ${cl}"><div class="num">${n}</div><p>${l}</p></div>`).join('');
+  const P=repPeople(rows).sort((a,b)=>b.abs-a.abs||b.late-a.late||a.nick.localeCompare(b.nick,'th'));
+  $('rSumSub').textContent=(R.scope==='*'?'ทุกสาขา':brName(R.scope))+' · '+thDate(R.f)+' ถึง '+thDate(R.t)+' · '+P.length+' คน';
+  $('rSum').innerHTML='<thead><tr><th>สาขา</th><th>ชื่อ</th><th>ตำแหน่ง</th><th>ประเภท</th><th class="n">วันในรายงาน</th><th class="n">ปกติ</th><th class="n">สาย</th><th class="n">สายรวม (นาที)</th><th class="n">สลับกะ</th><th class="n">นอกตาราง</th><th class="n">ลืมออก</th><th class="n">ขาด</th><th class="n">ลา</th><th class="n">ชม.รวม</th><th class="n">ชม.เฉลี่ย</th></tr></thead><tbody>'+
+    P.map(a=>`<tr><td>${esc(a.br)}</td><td><b>${esc(a.nick)}</b> <span class="note">${esc(a.id)}</span></td><td>${esc(a.pos)}</td><td>${esc(a.type)}</td><td class="n">${a.days}</td><td class="n">${a.ok}</td><td class="n ${a.late?'diff':''}">${a.late}</td><td class="n">${a.lateMin}</td><td class="n">${a.swap}</td><td class="n">${a.ex}</td><td class="n">${a.miss}</td><td class="n ${a.abs?'diff':''}">${a.abs}</td><td class="n">${a.leave}</td><td class="n">${dur(a.work)}</td><td class="n">${dur(a.wN?a.work/a.wN:null)}</td></tr>`).join('')+'</tbody>';
+  const D=rows.slice().sort((a,b)=>b.k.localeCompare(a.k)||a.br.localeCompare(b.br)||(a.shift||'99').localeCompare(b.shift||'99')||a.nick.localeCompare(b.nick,'th'));
+  const LIM=400;$('rDetSub').textContent=D.length>LIM?'แสดง '+LIM+' แถวล่าสุดจาก '+D.length+' แถว · ดาวน์โหลด Excel เพื่อดูทั้งหมด':D.length+' แถว';
+  $('rDet').innerHTML='<thead><tr><th>วันที่</th><th>สาขา</th><th>ชื่อ</th><th>ตำแหน่ง</th><th>กะ</th><th>เข้า</th><th>ออก</th><th class="n">ชม.ทำงาน</th><th class="n">สาย (นาที)</th><th>สถานะ</th><th>เหตุผล / หมายเหตุ</th></tr></thead><tbody>'+
+    D.slice(0,LIM).map(r=>`<tr><td>${esc(shortDate(r.k))}</td><td>${esc(r.br)}</td><td><b>${esc(r.nick)}</b> <span class="note">${esc(r.id)}</span></td><td>${esc(r.pos)}</td><td>${esc(r.shift||r.code||'-')}</td><td>${hm(r.in)}</td><td>${hm(r.out)}</td><td class="n">${r.work!=null?dur(r.work):''}</td><td class="n">${r.late||''}</td><td><span class="st st-${r.st}">${esc(RSTN[r.st])}</span></td><td>${esc([r.reason,r.note].filter(Boolean).join(' · '))}</td></tr>`).join('')+'</tbody>';
+}
+async function exportReport(){
+  if(!R.rows.length)return $('rMsg').textContent='กด ดึงรายงาน ก่อน';
+  try{await loadXlsx()}catch(e){return $('rMsg').textContent=e.message}
+  const rows=repFiltered();const dt=t=>t?new Date(t).toLocaleString('sv-SE').slice(0,16):'';
+  const det=rows.map(r=>({'วันที่':r.k,'สาขา':r.br,'รหัส':r.id,'ชื่อเล่น':r.nick,'ชื่อ-สกุล':r.name,'ตำแหน่ง':r.pos,'กลุ่มตำแหน่ง':r.grp,'ประเภท':r.type,'รหัสกะ':r.code,'กะ':r.shift,'เวลาเข้า':dt(r.in),'เวลาออก':dt(r.out),'ชม.ทำงาน':r.work!=null?+(r.work/60).toFixed(2):'','สาย (นาที)':r.late||0,'ออกก่อน (นาที)':r.early||0,'สถานะ':RSTN[r.st],'เหตุผล':r.reason,'หมายเหตุ':r.note,'ลงเวลาผ่าน':r.via}));
+  const sum=repPeople(rows).map(a=>({'สาขา':a.br,'รหัส':a.id,'ชื่อเล่น':a.nick,'ชื่อ-สกุล':a.name,'ตำแหน่ง':a.pos,'ประเภท':a.type,'วันในรายงาน':a.days,'ปกติ':a.ok,'สาย':a.late,'สายรวม (นาที)':a.lateMin,'สลับกะ':a.swap,'นอกตาราง':a.ex,'ลืมออกงาน':a.miss,'ขาดงาน':a.abs,'ลา':a.leave,'ชม.รวม':+(a.work/60).toFixed(2),'ชม.เฉลี่ย':a.wN?+(a.work/a.wN/60).toFixed(2):''}));
+  const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(det),'รายวัน');XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(sum),'สรุปรายคน');
+  XLSX.writeFile(wb,'report_'+(R.scope==='*'?'all':R.scope)+'_'+R.f+'_'+R.t+'.xlsx');
+}
+$('rLoad').onclick=loadReport;$('rXlsx').onclick=exportReport;$('rPos').onchange=renderReport;$('rSt').onchange=renderReport;
 
 /* ---------- QR หน้าประตู (เปลี่ยนทุก 30 วินาที) ---------- */
 const QR={t:null,exp:0,br:null,busy:false};

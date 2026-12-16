@@ -171,13 +171,16 @@ main>.bar input,main>.bar select{background:#fff;color:#16191d;border-color:#fff
 main>.bar button{background:#fff;color:var(--brand);border-color:#fff;font-weight:600}
 main>.bar .note{color:#ffe1e5}
 .tiles{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}.tile{height:auto;min-height:76px;gap:2px}.tile b,.tile i{overflow-wrap:anywhere;hyphens:auto}.tile b.fs2{font-size:15px}.tile b.fs3{font-size:13px}.tile i.fs2{font-size:12px}.tile i.fs3{font-size:11px}
+.st{display:inline-block;padding:2px 10px;border-radius:999px;font-size:13px;white-space:nowrap}.st-ok{background:var(--mint);color:var(--mintInk)}.st-late{background:var(--orgBg);color:var(--amber)}.st-swap{background:#e3edfb;color:#0068b3}.st-abs{background:var(--redBg);color:var(--red)}.st-leave,.st-wait{background:var(--soft);color:var(--mute)}.st-ex{background:#fff3c4;color:#7a5a00}.st-miss{background:var(--amberBg);color:var(--amber)}
+#rSum th,#rDet th{cursor:pointer}
+#rKpis{grid-template-columns:repeat(auto-fit,minmax(118px,1fr))}#rKpis .num{font-size:36px}
 </style><script src="/vendor/qrcode.js"></script><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script></head>
 <body>
 <header>
   <div><h1 id="appTitle">Fulfilment CFW · ลงเวลาตามกะ</h1><small id="mode">กำลังเชื่อมต่อ…</small></div>
   <nav>
     <select id="brSel" aria-label="เลือกสาขา" hidden></select>
-    <a href="#kiosk" id="navK">จุดลงเวลา</a><a href="#office" id="navO">Back-office</a><a href="#monitor" id="navM">Monitor</a><a href="#setup" id="navS" hidden>Setup</a>
+    <a href="#kiosk" id="navK">จุดลงเวลา</a><a href="#office" id="navO">Back-office</a><a href="#monitor" id="navM">Monitor</a><a href="#report" id="navR">Report</a><a href="#setup" id="navS" hidden>Setup</a>
     <button id="logout">ออกจากระบบ</button>
   </nav>
 </header>
@@ -277,6 +280,25 @@ main>.bar .note{color:#ffe1e5}
   <h2>สรุปรายวันทั้งเดือน</h2><p class="sub" id="mDaySub"></p>
   <div class="scroll"><table class="stack" id="mDays"></table></div>
   <p class="note" style="margin-top:12px">ชั่วโมงทำงานเฉลี่ย = เวลาออก ลบ เวลาเข้า เฉลี่ยต่อคน นับเฉพาะคนที่ลงเวลาครบทั้งเข้าและออก</p>
+</main>
+
+<main id="report" class="view" hidden>
+  <div class="bar">
+    <label>ตั้งแต่วันที่<input type="date" id="rFrom"></label>
+    <label>ถึงวันที่<input type="date" id="rTo"></label>
+    <label id="rBrL">สาขา<select id="rBr"></select></label>
+    <label>ตำแหน่ง<select id="rPos"></select></label>
+    <label>สถานะ<select id="rSt"><option value="">ทุกสถานะ</option></select></label>
+    <button id="rLoad">ดึงรายงาน</button>
+    <button id="rXlsx">ดาวน์โหลด Excel</button>
+    <span class="note" id="rMsg"></span>
+  </div>
+  <div class="kpis" id="rKpis"></div>
+  <h2>สรุปรายคน</h2><p class="sub" id="rSumSub">จำนวนวันในแต่ละสถานะ ตามช่วงวันที่ที่เลือก · กดหัวตารางเพื่อเรียง</p>
+  <div class="scroll"><table class="stack" id="rSum"></table></div>
+  <h2>รายละเอียดรายวัน</h2><p class="sub" id="rDetSub"></p>
+  <div class="scroll"><table class="stack" id="rDet"></table></div>
+  <p class="note" style="margin-top:12px">สถานะ: ปกติ = เข้าไม่เกินเวลาอนุโลม · สาย = เกินเวลาอนุโลม · สลับกะ = เข้างานห่างจากเวลากะในตารางเกิน 3 ชม. หรือหัวหน้าเลือกเหตุผล "สลับกะ" · นอกตาราง = เข้างานวันที่ไม่มีกะ · ลืมออกงาน = มีเวลาเข้าแต่ไม่มีเวลาออก · ขาดงาน / ลา ตามเหตุผลที่หัวหน้าเลือก หรือรหัส V/S ในตารางกะ</p>
 </main>
 
 <main id="setup" class="view setup" hidden>
