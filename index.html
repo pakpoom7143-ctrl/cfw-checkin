@@ -236,6 +236,27 @@ table.eg{border-collapse:separate;border-spacing:0;font-size:14px;width:max-cont
 .eg tfoot tr.tot td{background:light-dark(#eaf2fb,#12263b);color:light-dark(var(--navy),#cfe3ff);font-weight:700}
 #eSave.pulse{box-shadow:0 0 0 3px var(--hi)}
 @media (max-width:700px){.eg .sk{min-width:84px}#ePal .ec{min-width:40px;padding:6px 8px}#eWrap{max-height:62vh}}
+
+/* roster view (Excel-like) */
+.eTabs{display:flex;gap:6px;margin:14px 0 10px;flex-wrap:wrap}.eTabs button{border-radius:999px;padding:8px 18px;font-weight:700}
+.eTabs button[aria-selected=true]{background:var(--brand);color:#fff;border-color:var(--brand)}.eTabs .ePr{margin-left:auto}
+.rvHead{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 18px;margin:6px 0 10px}.rvHead h2{margin:0;color:var(--brand);font-size:22px}.rvHead .note b{color:var(--ink)}
+.rvWrap{overflow:auto;max-height:78vh;border:2px solid #000;background:#fff}
+table.rv{border-collapse:collapse;font-size:13px;color:#0c0c0c;background:#fff;width:max-content}
+.rv th,.rv td{border:1px solid #000;padding:2px 4px;text-align:center;white-space:nowrap;height:24px}
+.rv thead th{position:sticky;z-index:2;font-weight:700}.rv thead tr:first-child th{top:0;height:20px}.rv thead tr:nth-child(2) th{top:26px}
+.rv .hR{background:#d50d2a;color:#fff}.rv .hN{background:#001840;color:#fff;min-width:28px}.rv .hW{background:#ffe000;color:#001840}.rv .hB{background:#0068b3;color:#fff}.rv .hX{background:#8a929c;color:#fff}
+.rv thead tr:first-child .hN,.rv thead tr:first-child .hW{font-size:10px}
+.rv td.l{text-align:left}.rv td.nm{text-align:left;min-width:170px}.rv td.no{color:#6b7280;font-size:11px}
+.rv td.c{font-weight:700;color:#001840;min-width:28px}.rv td.we{background:#fffbe0}.rv td.na{background:#d9dde2}
+.rv td.cF{background:#fad4d8;color:#c00018}.rv td.cW{background:#ffe000;color:#5c4a00}.rv td.cC{background:#d5f0dc;color:#14713f}.rv td.cV{background:#d6e8f8;color:#0068b3}.rv td.cS{background:#e9ddf7;color:#5b2a86}.rv td.cN{color:#0b5cd5}
+.rv td.pLead{background:#ffd9a8;color:#8a3b00;font-weight:700}.rv td.pSup{background:#dce3ec;color:#001840;font-weight:700}.rv td.pTmp{color:#c00018;font-weight:700}.rv td.pLd{background:#d6e8f8;color:#0068b3;font-weight:700}.rv td.pPk{background:#ddf1d0;color:#2f6b12;font-weight:700}.rv td.pAd{background:#efe3fa;color:#5b2a86;font-weight:700}
+.rv td.sm{background:#eaf2fb;font-weight:700;color:#001840}
+.rv tbody tr:nth-child(even) td.l,.rv tbody tr:nth-child(even) td.nm,.rv tbody tr:nth-child(even) td.no{background:#f6f8fa}
+.rv tfoot td{font-size:12px;background:#fff}.rv tfoot td.fl{text-align:right;color:#001840;font-weight:600}.rv tfoot tr.tot td{background:#dce8f5;font-weight:700;color:#001840}.rv tfoot td.z{color:#c3c9d0}
+.rv tfoot tr.sep td{border-top:2px solid #000}
+.rvLeg{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0;font-size:13px}.rvLeg span{border:1px solid #000;padding:2px 8px;color:#0c0c0c}
+@media print{header,nav,#gate,main>.bar,.eTabs,#eEditBox,.banner,#banner{display:none!important}body{background:#fff}main{padding:0!important;max-width:none!important}.rvWrap{max-height:none;overflow:visible;border:0}table.rv{font-size:9px}.rv th,.rv td{height:auto;padding:1px 2px}@page{size:A3 landscape;margin:8mm}}
 </style><script src="/vendor/qrcode.js"></script><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script></head>
 <body>
 <header>
@@ -353,6 +374,9 @@ table.eg{border-collapse:separate;border-spacing:0;font-size:14px;width:max-cont
     <button id="eSave" class="pri">บันทึกตารางกะ</button>
     <span class="note" id="eMsg"></span>
   </div>
+  <div class="eTabs" role="tablist"><button id="eTabV" role="tab" aria-selected="true">ดูตาราง</button><button id="eTabE" role="tab" aria-selected="false">แก้ไข / สร้าง</button><button id="ePrint" class="ePr">พิมพ์</button></div>
+  <section id="eViewBox"><div id="eView"></div></section>
+  <section id="eEditBox" hidden>
   <h2>สร้าง / แก้ตารางกะ <small class="note" id="eState"></small></h2>
   <p class="sub">1) เลือกรหัสกะด้านล่าง 2) คลิกหรือลากบนช่องวันที่ 3) กด บันทึกตารางกะ · คลิกหัววันที่ = ใส่ให้ทุกคนในวันนั้น</p>
   <div class="ePalBox"><div id="ePal"></div><div class="note" id="eNow"></div></div>
@@ -361,6 +385,7 @@ table.eg{border-collapse:separate;border-spacing:0;font-size:14px;width:max-cont
   <p class="note" id="eEmpty" hidden>ยังไม่มีพนักงานในตาราง</p>
   <datalist id="ePosL"></datalist>
   <div class="scroll" id="eWrap"><table class="eg" id="eGrid"></table></div>
+  </section>
   <p class="note">รหัสกะ: ตัวเลข = ชั่วโมงเริ่มงาน (เช่น 5 = 05:00) · W5 = ทำงานวันหยุดกะ 5 · F = วันหยุด · C = หยุดประเพณี · V = พักร้อน · S = ลาป่วย · ลา = ลากิจ · คนที่ไม่ระบุตำแหน่ง จะนับเป็น "อื่น ๆ"</p>
 </main>
 
@@ -422,6 +447,7 @@ const hm=t=>{if(t==null)return '';const d=new Date(t);return pad(d.getHours())+'
 const dur=min=>min==null||isNaN(min)?'-':Math.floor(min/60)+':'+pad(Math.round(min%60));
 const TH_DAYS=['อาทิตย์','จันทร์','อังคาร','พุธ','พฤหัสบดี','ศุกร์','เสาร์'];
 const TH_MON=['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'];
+const TH_MON_FULL=['มกราคม','กุมภาพันธ์','มีนาคม','เมษายน','พฤษภาคม','มิถุนายน','กรกฎาคม','สิงหาคม','กันยายน','ตุลาคม','พฤศจิกายน','ธันวาคม'];
 const thDate=k=>{const d=parseKey(k);return 'วัน'+TH_DAYS[d.getDay()]+' '+d.getDate()+' '+TH_MON[d.getMonth()]+' '+(d.getFullYear()+543)};
 const shortDate=k=>{const d=parseKey(k);return TH_DAYS[d.getDay()].slice(0,2)+' '+d.getDate()};
 const REASONS=['','ลาป่วย','ลากิจ','พักร้อน','สลับกะ','ขาดไม่แจ้ง','อื่น ๆ'];
@@ -1070,6 +1096,7 @@ function initShift(){
   if(!$('eBr').value||S.role!=='admin')$('eBr').value=S.branch;
   if(!$('eMon').value){const n=new Date();n.setDate(1);n.setMonth(n.getMonth()+1);$('eMon').value=n.getFullYear()+'-'+pad(n.getMonth()+1)}
   if(!$('ePal').innerHTML){$('eInfo').checked=innerWidth>700;$('ePal').innerHTML=E_CODES.map(c=>`<button type="button" data-c="${esc(c)}" class="ec ${cKind(c)}">${esc(c)}</button>`).join('')+`<button type="button" data-c="" class="ec er" title="ยางลบ">ลบ</button><input id="eCust" placeholder="อื่น ๆ เช่น 9, W7" maxlength="4" size="8">`;eSelCode(E.code)}
+  if(!E.mode)eMode('view');
   if(E.b!==$('eBr').value||E.m!==$('eMon').value)eOpen();
 }
 function eSelCode(c){E.code=c;for(const x of $('ePal').querySelectorAll('.ec'))x.setAttribute('aria-pressed',x.dataset.c===c);$('eNow').innerHTML=c?'กำลังใส่รหัส <b class="ecell '+cKind(c)+'">'+esc(c)+'</b> · คลิกหรือลากบนช่องวันที่':'กำลังใช้ <b>ยางลบ</b> · คลิกหรือลากเพื่อล้างช่อง'}
@@ -1111,7 +1138,7 @@ function eRender(){
   const foot=`<tfoot>${[...G.filter(g=>R.some(r=>posGroup3(r.pos)===g)),'*'].map(g=>`<tr class="${g==='*'?'tot':''}"><td class="sx"></td><td class="sk"><b>${g==='*'?'รวมทำงาน':esc(g)}</b></td><td class="inf"></td><td class="inf"></td><td class="inf"></td>${cnt(g).map(n=>`<td class="n">${n||''}</td>`).join('')}<td></td><td></td></tr>`).join('')}</tfoot>`;
   $('eGrid').innerHTML=head+'<tbody>'+body+'</tbody>'+foot;
   $('eSum').textContent=R.length+' คน · '+new Set(R.map(r=>r.pos||'อื่น ๆ')).size+' ตำแหน่ง · ไม่รวม Supervisor/FFM/Section Manager ในแถวรวม';
-  $('eEmpty').hidden=R.length>0}
+  $('eEmpty').hidden=R.length>0;renderView()}
 function eCellUpd(td){const ri=+td.parentNode.dataset.r,di=+td.dataset.d,c=E.code;const r=E.rows[ri];if(!r||r.d[di]===c)return;r.d[di]=c;td.textContent=c;td.className='ecell '+cKind(c);eSetDirty(true);eFootSoon()}
 let eFT=0;function eFootSoon(){clearTimeout(eFT);eFT=setTimeout(()=>{const sx=$('eWrap').scrollLeft;eRender();$('eWrap').scrollLeft=sx},E.drag?400:60)}
 $('ePal').addEventListener('click',e=>{const b=e.target.closest('.ec');if(b)eSelCode(b.dataset.c)});
@@ -1153,6 +1180,30 @@ $('eXlsx').onclick=async()=>{try{await loadXlsx()}catch(e){return $('eMsg').text
   const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,(TH_MON[mm-1].replace(/\./g,'')+' '+(y+543)));XLSX.writeFile(wb,'roster_'+E.b+'_'+E.m+'.xlsx')};
 $('eTpl').onclick=()=>downloadTemplate($('eMon').value);$('eLoad').onclick=()=>eOpen();$('eBr').onchange=()=>eOpen();$('eMon').onchange=()=>eOpen();$('eInfo').onchange=()=>eRender();
 window.addEventListener('beforeunload',e=>{if(E.dirty){e.preventDefault();e.returnValue=''}});
+
+/* ---------- ดูตารางกะ (อ่านอย่างเดียว แบบไฟล์ Excel) ---------- */
+const EN_WD=['SUN','MON','TUE','WED','THU','FRI','SAT'];
+const rvPos=p=>{p=String(p||'');return /lead/i.test(p)?'pLead':/supervisor|ffm|manager|^sm_/i.test(p)?'pSup':/temporary/i.test(p)?'pTmp':/loader/i.test(p)?'pLd':/picker/i.test(p)?'pPk':/admin|planner/i.test(p)?'pAd':''};
+const rvCode=c=>!c?'':c==='F'?'cF':/^W/.test(c)?'cW':c==='C'?'cC':c==='V'?'cV':/^(S|ลา)$/.test(c)?'cS':(/^\d+$/.test(c)&&(+c>=17||+c<=3))?'cN':'';
+function eMode(v){E.mode=v;$('eTabV').setAttribute('aria-selected',v==='view');$('eTabE').setAttribute('aria-selected',v==='edit');$('eViewBox').hidden=v!=='view';$('eEditBox').hidden=v!=='edit';$('ePrint').hidden=v!=='view';if(v==='view')renderView()}
+function renderView(){if(E.mode!=='view')return;const nd=eDays(),[y,mm]=E.m.split('-').map(Number),R=eClean();
+  const saved=!E.dirty&&/บันทึกในระบบ/.test(E.src||'');
+  let h=`<div class="rvHead"><h2>ตารางกะ O2O ประจำเดือน ${TH_MON_FULL[mm-1]} ${y+543}</h2><span class="note">สาขา <b>${esc(brName(E.b))}</b> · ${R.length} คน · ${saved?'<span style="color:var(--mintInk)">✓ ตารางที่บันทึกในระบบ</span>':'<span style="color:var(--amber)">'+esc(E.dirty?'มีการแก้ไขที่ยังไม่ได้บันทึก':(E.src||'ยังไม่ได้บันทึก'))+'</span>'}</span></div>`;
+  if(!R.length){$('eView').innerHTML=h+'<p class="note">ยังไม่มีรายชื่อในตารางกะเดือนนี้ · ไปที่แท็บ "แก้ไข / สร้าง" เพื่อเริ่ม</p>';return}
+  const SUM=[['ทำงาน',c=>startOf(c)!=null||/^W$/.test(c)],['F',c=>c==='F'],['W',c=>/^W/.test(c)],['C',c=>c==='C'],['V',c=>c==='V'],['S',c=>c==='S'],['ลา',c=>c==='ลา']];
+  const days=[...Array(31)].map((_,i)=>{const ok=i<nd,w=ok?eWd(i+1):-1;return {ok,we:ok&&(w===0||w===6),w}});
+  h+='<div class="rvWrap"><table class="rv"><thead><tr>'+['ลำดับ','รหัส','ชื่อ-สกุล','ชื่อเล่น','ตำแหน่ง'].map(t=>`<th class="hR" rowspan="2">${t}</th>`).join('')+
+    days.map(d=>`<th class="${d.ok?(d.we?'hW':'hN'):'hX'}">${d.ok?EN_WD[d.w]:''}</th>`).join('')+`<th class="hB" colspan="${SUM.length}">สรุปรายคน</th></tr><tr>`+
+    days.map((d,i)=>`<th class="${d.ok?(d.we?'hW':'hN'):'hX'}">${d.ok?i+1:'-'}</th>`).join('')+SUM.map(([t])=>`<th class="hB">${t}</th>`).join('')+'</tr></thead><tbody>';
+  h+=R.map((s,ri)=>`<tr><td class="no">${ri+1}</td><td class="l">${esc(s.id)}</td><td class="nm">${esc(s.name)}</td><td>${esc(s.nick)}</td><td class="l ${rvPos(s.pos)}">${esc(s.pos||'อื่น ๆ')}</td>`+
+    days.map((d,i)=>{const c=s.d[i]||'';return d.ok?`<td class="c ${rvCode(c)||(d.we?'we':'')}">${esc(c)}</td>`:'<td class="na"></td>'}).join('')+
+    SUM.map(([,f],j)=>`<td class="${j?'':'sm'}">${s.d.slice(0,nd).filter(f).length}</td>`).join('')+'</tr>').join('');
+  const hrs=[...new Set(R.flatMap(s=>s.d.slice(0,nd).map(startOf).filter(x=>x!=null)))].sort((a,b)=>a-b);
+  const rowsF=[...hrs.map(x=>[`กะ ${pad(x)} (${pad(x)}.00–${pad((x+(C().len||9))%24)}.00)`,c=>startOf(c)===x,'']),['รวมคนทำงาน',c=>startOf(c)!=null||c==='W','tot'],['วันหยุด (F)',c=>c==='F','sep'],['ทำงานวันหยุด (W)',c=>/^W/.test(c),''],['หยุดประเพณี (C)',c=>c==='C',''],['พักร้อน (V)',c=>c==='V',''],['ลาป่วย (S)',c=>c==='S',''],['ลากิจ (ลา)',c=>c==='ลา','']];
+  h+='</tbody><tfoot>'+rowsF.map(([lab,f,cl],k)=>`<tr class="${cl}${k===0?' sep':''}"><td class="fl" colspan="5">${esc(lab)}</td>`+days.map((d,i)=>{if(!d.ok)return '<td class="na"></td>';const n=R.filter(s=>f(s.d[i]||'')).length;return `<td class="${n?'':'z'}">${n}</td>`}).join('')+`<td colspan="${SUM.length}"></td></tr>`).join('')+'</tfoot></table></div>';
+  h+='<div class="rvLeg"><span style="background:#fad4d8">F วันหยุด</span><span style="background:#ffe000">W ทำงานวันหยุด</span><span style="background:#d5f0dc">C ประเพณี</span><span style="background:#d6e8f8">V พักร้อน</span><span style="background:#e9ddf7">S ลาป่วย / ลา ลากิจ</span><span>ตัวเลข = ชั่วโมงเริ่มกะ (ตัวสีน้ำเงิน = กะดึก)</span><span style="background:#ffe000">หัวสีเหลือง = เสาร์-อาทิตย์</span></div>';
+  $('eView').innerHTML=h}
+$('eTabV').onclick=()=>eMode('view');$('eTabE').onclick=()=>eMode('edit');$('ePrint').onclick=()=>{eMode('view');setTimeout(()=>print(),100)};
 $('gateF').addEventListener('submit',e=>{e.preventDefault();login($('gateC').value.trim())});
 $('day').value=S.day;$('mon').value=S.day.slice(0,7);$('impMon').value=S.day.slice(0,7);$('mDay').value=S.day;
 renderRecent();const SCAN=scanMode();if(!SCAN)login(API.code);

@@ -236,6 +236,27 @@ table.eg{border-collapse:separate;border-spacing:0;font-size:14px;width:max-cont
 .eg tfoot tr.tot td{background:light-dark(#eaf2fb,#12263b);color:light-dark(var(--navy),#cfe3ff);font-weight:700}
 #eSave.pulse{box-shadow:0 0 0 3px var(--hi)}
 @media (max-width:700px){.eg .sk{min-width:84px}#ePal .ec{min-width:40px;padding:6px 8px}#eWrap{max-height:62vh}}
+
+/* roster view (Excel-like) */
+.eTabs{display:flex;gap:6px;margin:14px 0 10px;flex-wrap:wrap}.eTabs button{border-radius:999px;padding:8px 18px;font-weight:700}
+.eTabs button[aria-selected=true]{background:var(--brand);color:#fff;border-color:var(--brand)}.eTabs .ePr{margin-left:auto}
+.rvHead{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 18px;margin:6px 0 10px}.rvHead h2{margin:0;color:var(--brand);font-size:22px}.rvHead .note b{color:var(--ink)}
+.rvWrap{overflow:auto;max-height:78vh;border:2px solid #000;background:#fff}
+table.rv{border-collapse:collapse;font-size:13px;color:#0c0c0c;background:#fff;width:max-content}
+.rv th,.rv td{border:1px solid #000;padding:2px 4px;text-align:center;white-space:nowrap;height:24px}
+.rv thead th{position:sticky;z-index:2;font-weight:700}.rv thead tr:first-child th{top:0;height:20px}.rv thead tr:nth-child(2) th{top:26px}
+.rv .hR{background:#d50d2a;color:#fff}.rv .hN{background:#001840;color:#fff;min-width:28px}.rv .hW{background:#ffe000;color:#001840}.rv .hB{background:#0068b3;color:#fff}.rv .hX{background:#8a929c;color:#fff}
+.rv thead tr:first-child .hN,.rv thead tr:first-child .hW{font-size:10px}
+.rv td.l{text-align:left}.rv td.nm{text-align:left;min-width:170px}.rv td.no{color:#6b7280;font-size:11px}
+.rv td.c{font-weight:700;color:#001840;min-width:28px}.rv td.we{background:#fffbe0}.rv td.na{background:#d9dde2}
+.rv td.cF{background:#fad4d8;color:#c00018}.rv td.cW{background:#ffe000;color:#5c4a00}.rv td.cC{background:#d5f0dc;color:#14713f}.rv td.cV{background:#d6e8f8;color:#0068b3}.rv td.cS{background:#e9ddf7;color:#5b2a86}.rv td.cN{color:#0b5cd5}
+.rv td.pLead{background:#ffd9a8;color:#8a3b00;font-weight:700}.rv td.pSup{background:#dce3ec;color:#001840;font-weight:700}.rv td.pTmp{color:#c00018;font-weight:700}.rv td.pLd{background:#d6e8f8;color:#0068b3;font-weight:700}.rv td.pPk{background:#ddf1d0;color:#2f6b12;font-weight:700}.rv td.pAd{background:#efe3fa;color:#5b2a86;font-weight:700}
+.rv td.sm{background:#eaf2fb;font-weight:700;color:#001840}
+.rv tbody tr:nth-child(even) td.l,.rv tbody tr:nth-child(even) td.nm,.rv tbody tr:nth-child(even) td.no{background:#f6f8fa}
+.rv tfoot td{font-size:12px;background:#fff}.rv tfoot td.fl{text-align:right;color:#001840;font-weight:600}.rv tfoot tr.tot td{background:#dce8f5;font-weight:700;color:#001840}.rv tfoot td.z{color:#c3c9d0}
+.rv tfoot tr.sep td{border-top:2px solid #000}
+.rvLeg{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0;font-size:13px}.rvLeg span{border:1px solid #000;padding:2px 8px;color:#0c0c0c}
+@media print{header,nav,#gate,main>.bar,.eTabs,#eEditBox,.banner,#banner{display:none!important}body{background:#fff}main{padding:0!important;max-width:none!important}.rvWrap{max-height:none;overflow:visible;border:0}table.rv{font-size:9px}.rv th,.rv td{height:auto;padding:1px 2px}@page{size:A3 landscape;margin:8mm}}
 </style><script src="/vendor/qrcode.js"></script><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script></head>
 <body>
 <header>
@@ -353,6 +374,9 @@ table.eg{border-collapse:separate;border-spacing:0;font-size:14px;width:max-cont
     <button id="eSave" class="pri">บันทึกตารางกะ</button>
     <span class="note" id="eMsg"></span>
   </div>
+  <div class="eTabs" role="tablist"><button id="eTabV" role="tab" aria-selected="true">ดูตาราง</button><button id="eTabE" role="tab" aria-selected="false">แก้ไข / สร้าง</button><button id="ePrint" class="ePr">พิมพ์</button></div>
+  <section id="eViewBox"><div id="eView"></div></section>
+  <section id="eEditBox" hidden>
   <h2>สร้าง / แก้ตารางกะ <small class="note" id="eState"></small></h2>
   <p class="sub">1) เลือกรหัสกะด้านล่าง 2) คลิกหรือลากบนช่องวันที่ 3) กด บันทึกตารางกะ · คลิกหัววันที่ = ใส่ให้ทุกคนในวันนั้น</p>
   <div class="ePalBox"><div id="ePal"></div><div class="note" id="eNow"></div></div>
@@ -361,6 +385,7 @@ table.eg{border-collapse:separate;border-spacing:0;font-size:14px;width:max-cont
   <p class="note" id="eEmpty" hidden>ยังไม่มีพนักงานในตาราง</p>
   <datalist id="ePosL"></datalist>
   <div class="scroll" id="eWrap"><table class="eg" id="eGrid"></table></div>
+  </section>
   <p class="note">รหัสกะ: ตัวเลข = ชั่วโมงเริ่มงาน (เช่น 5 = 05:00) · W5 = ทำงานวันหยุดกะ 5 · F = วันหยุด · C = หยุดประเพณี · V = พักร้อน · S = ลาป่วย · ลา = ลากิจ · คนที่ไม่ระบุตำแหน่ง จะนับเป็น "อื่น ๆ"</p>
 </main>
 
