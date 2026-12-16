@@ -175,6 +175,26 @@ main>.bar .note{color:#ffe1e5}
 #rSum th,#rDet th{cursor:pointer}
 #rKpis{grid-template-columns:repeat(auto-fit,minmax(118px,1fr))}#rKpis .num{font-size:36px}
 .wx{background:#ffffff1f;border:1px solid #ffffff40;border-radius:14px;padding:12px 14px;margin-bottom:14px;color:#fff;width:clamp(220px,26vw,360px)}.wx .now>*{flex:none}.wx .now .d{flex:1;min-width:0}.wx .hrs span{display:block}.wx .now{display:flex;align-items:center;gap:12px}.wx .ic{font-size:38px;line-height:1}.wx .t{font-family:Kanit;font-size:34px;line-height:1}.wx .d{font-size:14px;line-height:1.35}.wx .hrs{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px;margin-top:8px;text-align:center;font-size:12px}.wx .hrs b{display:block;font-size:18px;font-weight:400}.wx .hrs .rain{color:var(--hi);font-weight:600}.wx small{display:block;font-size:11px;opacity:.75;margin-top:6px}
+@media(max-width:700px){
+header{padding:10px 12px;gap:8px}header h1{font-size:17px}
+nav{flex-wrap:nowrap;overflow-x:auto;width:100%;gap:6px;padding-bottom:2px;scrollbar-width:none}nav::-webkit-scrollbar{display:none}
+nav a,nav button,nav select{flex:none;min-height:40px;padding:0 12px;font-size:15px}
+.kL,.kR{padding:16px}
+.door{grid-template-columns:minmax(0,1fr);gap:16px}
+.wx,.qrBox{width:100%}.qrBox{max-width:420px;margin:0 auto}
+.wx .now{flex-wrap:wrap;gap:6px 12px}.wx .ic{font-size:32px}.wx .t{font-size:30px}.wx .now .d{flex:1 1 160px}
+.wx .hrs{font-size:11px;gap:2px}.wx .hrs b{font-size:16px}
+.clock{font-size:64px}.date{font-size:16px;margin:2px 0 8px}
+.shiftBtns{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
+main{padding:0 12px 40px}
+main>.bar{padding:12px;gap:10px}
+main>.bar label{flex:1 1 140px}main>.bar input,main>.bar select{width:100%}
+main>.bar button{flex:1 1 auto}
+.kpis,#rKpis{grid-template-columns:repeat(2,minmax(0,1fr))}.kpi{padding:12px}.kpi .num{font-size:32px}
+h2{font-size:22px;margin-top:28px}
+.dg .card{padding:12px}
+}
 </style><script src="/vendor/qrcode.js"></script><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script></head>
 <body>
 <header>
