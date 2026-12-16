@@ -148,7 +148,12 @@ function renderKiosk(){
   const kd=(night&&now.getHours()<12)?addDays(key(now),-1):key(now);
   const D=dayList(S.branch,kd,now.getTime()).filter(o=>o.g===dg&&(o.plan||o.in));
   $('doorGrp').textContent=(gg?gg.name:'')+' · คนเข้างาน / แผน';
-  $('doorPos').innerHTML=PSHOW(D).map(p=>{const a=D.filter(o=>o.pos===p&&o.in&&!o.out).length,b2=D.filter(o=>o.pos===p&&o.plan).length;return `<div><span>${esc(p)}</span><b class="${a<b2?'lo':'ok'}">${a}/${b2}</b></div>`}).join('');
+  // หน้าประตู: แยกตามชื่อตำแหน่งจริงในตารางกะ ไม่รวมหัวหน้า (Supervisor, Fulfillment Manager / FFM, Section Manager / SM)
+  const EXC=/supervisor|fulfil+ment\s*manager|section\s*manager|^ffm\b|^sm[_\s-]/i;
+  const PM=new Map();for(const o of D){const raw=String(o.s.pos||o.pos||'-').replace(/\s+/g,' ').trim();if(EXC.test(raw))continue;const kk=raw.toLowerCase().replace(/[\s-]/g,'');const x=PM.get(kk)||{n:raw,a:0,p:0};if(o.in&&!o.out)x.a++;if(o.plan)x.p++;PM.set(kk,x)}
+  const PR=[...PM.values()].sort((a,b)=>b.p-a.p||a.n.localeCompare(b.n)),TA=PR.reduce((t,x)=>t+x.a,0),TP=PR.reduce((t,x)=>t+x.p,0);
+  $('doorPos').classList.toggle('many',PR.length>7);
+  $('doorPos').innerHTML=PR.map(x=>`<div><span>${esc(x.n)}</span><b class="${x.a<x.p?'lo':'ok'}">${x.a}/${x.p}</b></div>`).join('')+`<div class="tot"><span>Total</span><b class="${TA<TP?'lo':'ok'}">${TA}/${TP}</b></div>`;
   const q=$('q').value.trim().toLowerCase();
   let list=dayList(S.branch,k,now.getTime()).filter(o=>o.plan&&(all||o.g===g));
   if(q)list=staffOf(S.branch).filter(s=>s.nick.toLowerCase().includes(q)||s.id.toLowerCase().includes(q)||s.name.toLowerCase().includes(q)).map(s=>statusOf(S.branch,s,k,now.getTime()));
