@@ -199,13 +199,50 @@ h2{font-size:22px;margin-top:28px}
 .kL .qrBox{width:100%}
 }
 .doorPos .tot{border-top:2px solid #fff;border-bottom:0;font-weight:700;padding-top:8px}.doorPos .tot span{font-family:Kanit;font-weight:600}.doorPos.many div{font-size:16px;padding-bottom:4px}.doorPos.many{gap:4px}
+
+/* roster editor */
+.ePalBox{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;margin:6px 0 12px}
+#ePal{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+#ePal .ec{min-width:44px;padding:6px 10px;border-radius:10px;border:2px solid var(--line);font-weight:700;cursor:pointer}
+#ePal .ec[aria-pressed=true]{outline:3px solid var(--brand);outline-offset:1px}
+#ePal input{width:110px;padding:6px 8px}
+.eTools{align-items:end;gap:10px;margin-bottom:10px}.eTools .chk{flex-direction:row;align-items:center;gap:6px}
+#eWrap{max-height:70vh;overflow:auto;border:1px solid var(--line);border-radius:12px}
+table.eg{border-collapse:separate;border-spacing:0;font-size:14px;width:max-content;user-select:none}
+.eg th,.eg td{border-bottom:1px solid var(--line);border-right:1px solid var(--line);padding:0;background:var(--bg);white-space:nowrap}
+.eg thead th{position:sticky;top:0;z-index:2;background:var(--soft);padding:4px 6px;font-size:13px}
+.eg th.dd{min-width:34px;text-align:center;cursor:pointer;line-height:1.1}.eg th.dd span{display:block;font-size:11px;font-weight:400;color:var(--mute)}
+.eg th.sun,.eg th.sun span{color:var(--brand)}.eg th.sat{background:light-dark(#fff3f4,#2a1a1c)}
+.eg .sx{position:sticky;left:0;z-index:1;min-width:30px;text-align:center;color:var(--mute);font-size:12px}
+.eg .sk{position:sticky;left:30px;z-index:1;min-width:110px;border-right:2px solid var(--line)}
+.eg thead .sx,.eg thead .sk{z-index:3}
+.eg .sk small{display:block;font-size:11px;color:var(--mute);padding:0 6px 2px}
+.eg input{border:0;background:transparent;padding:6px;font:inherit;width:100%;min-width:0;border-radius:0}
+.eg input:focus{outline:2px solid var(--bblue);outline-offset:-2px}
+.eg td.inf input[data-f=pos]{width:190px}.eg td.inf input[data-f=id]{width:90px}.eg td.inf input[data-f=name]{width:190px}
+.eg.noinfo .inf{display:none}.eg td.sk input{width:104px}@media (max-width:700px){.eg td.sk input{width:76px}}
+.ecell{text-align:center;cursor:pointer;min-width:34px;height:34px;font-weight:600}
+.ecell.on,.ec.on{background:light-dark(#e6f0fa,#12263b);color:var(--bblue)}
+.ecell.w,.ec.w{background:light-dark(#fff6b3,#3a3410);color:light-dark(#6b5600,#ffe680)}
+.ecell.off,.ec.off{background:var(--soft);color:var(--mute)}
+.ecell.lv,.ec.lv{background:var(--mint);color:var(--mintInk)}
+.ecell.bad{background:var(--redBg);color:var(--red)}
+.ec.er{background:var(--bg);color:var(--ink)}
+.ecell:hover{outline:2px solid var(--brand);outline-offset:-2px}
+.eg .ra{padding:0 4px}.eg .ra button{padding:3px 8px;font-size:12px;margin:2px;border-radius:8px}
+.eg tfoot td{position:sticky;bottom:0;background:var(--soft);font-size:12px;padding:4px 2px;text-align:center}
+.eg tfoot tr:not(.tot) td{bottom:auto;position:static}
+.eg tfoot .sk{text-align:left;padding-left:6px;position:sticky;left:30px}
+.eg tfoot tr.tot td{background:light-dark(#eaf2fb,#12263b);color:light-dark(var(--navy),#cfe3ff);font-weight:700}
+#eSave.pulse{box-shadow:0 0 0 3px var(--hi)}
+@media (max-width:700px){.eg .sk{min-width:84px}#ePal .ec{min-width:40px;padding:6px 8px}#eWrap{max-height:62vh}}
 </style><script src="/vendor/qrcode.js"></script><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script></head>
 <body>
 <header>
   <div><h1 id="appTitle">Fulfilment CFW · ลงเวลาตามกะ</h1><small id="mode">กำลังเชื่อมต่อ…</small></div>
   <nav>
     <select id="brSel" aria-label="เลือกสาขา" hidden></select>
-    <a href="#kiosk" id="navK">จุดลงเวลา</a><a href="#office" id="navO">Back-office</a><a href="#monitor" id="navM">Monitor</a><a href="#report" id="navR">Report</a><a href="#setup" id="navS" hidden>Setup</a>
+    <a href="#kiosk" id="navK">จุดลงเวลา</a><a href="#office" id="navO">Back-office</a><a href="#monitor" id="navM">Monitor</a><a href="#shift" id="navE">ตารางกะ</a><a href="#report" id="navR">Report</a><a href="#setup" id="navS" hidden>Setup</a>
     <button id="logout">ออกจากระบบ</button>
   </nav>
 </header>
@@ -304,6 +341,27 @@ h2{font-size:22px;margin-top:28px}
   <h2>สรุปรายวันทั้งเดือน</h2><p class="sub" id="mDaySub"></p>
   <div class="scroll"><table class="stack" id="mDays"></table></div>
   <p class="note" style="margin-top:12px">ชั่วโมงทำงานเฉลี่ย = เวลาออก ลบ เวลาเข้า เฉลี่ยต่อคน นับเฉพาะคนที่ลงเวลาครบทั้งเข้าและออก</p>
+</main>
+
+<main id="shift" class="view" hidden>
+  <div class="bar">
+    <label>สาขา<select id="eBr"></select></label>
+    <label>เดือน<input type="month" id="eMon"></label>
+    <button id="eLoad">เปิดตาราง</button>
+    <button id="eCopy">คัดลอกจากเดือนก่อน</button>
+    <button id="eXlsx">ดาวน์โหลด Excel</button>
+    <button id="eSave" class="pri">บันทึกตารางกะ</button>
+    <span class="note" id="eMsg"></span>
+  </div>
+  <h2>สร้าง / แก้ตารางกะ <small class="note" id="eState"></small></h2>
+  <p class="sub">1) เลือกรหัสกะด้านล่าง 2) คลิกหรือลากบนช่องวันที่ 3) กด บันทึกตารางกะ · คลิกหัววันที่ = ใส่ให้ทุกคนในวันนั้น</p>
+  <div class="ePalBox"><div id="ePal"></div><div class="note" id="eNow"></div></div>
+  <div class="row eTools"><label>เพิ่มพนักงาน<select id="eAddSel"></select></label><button id="eAdd">+ เพิ่มพนักงาน</button>
+    <label class="chk"><input type="checkbox" id="eInfo" checked> แสดง ตำแหน่ง / รหัส / ชื่อ-สกุล</label><span class="note" id="eSum"></span></div>
+  <p class="note" id="eEmpty" hidden>ยังไม่มีพนักงานในตาราง</p>
+  <datalist id="ePosL"></datalist>
+  <div class="scroll" id="eWrap"><table class="eg" id="eGrid"></table></div>
+  <p class="note">รหัสกะ: ตัวเลข = ชั่วโมงเริ่มงาน (เช่น 5 = 05:00) · W5 = ทำงานวันหยุดกะ 5 · F = วันหยุด · C = หยุดประเพณี · V = พักร้อน · S = ลาป่วย · ลา = ลากิจ · คนที่ไม่ระบุตำแหน่ง จะนับเป็น "อื่น ๆ"</p>
 </main>
 
 <main id="report" class="view" hidden>

@@ -340,7 +340,7 @@ function parseRoster(txt){
     for(const rr of [c,L[r+1]||[],L[r+2]||[]]){const k=rr.findIndex((x,ix)=>ix>Math.max(nm,ps)&&dayOfHeader(x)===1);if(k>=0){col.d=k;break}}
     if(col.d<0)col.d=Math.max(nm,ps,col.nick,col.id)+3;break}
   const out=[];
-  L.forEach((c,r)=>{if(r<=hi)return;const name=c[col.name]||'',pos=c[col.pos]||'';if(!name||!pos||H_NAME.test(name)||H_POS.test(pos))return;
+  L.forEach((c,r)=>{if(r<=hi)return;const name=c[col.name]||'',pos=c[col.pos]||'';if(!name||H_NAME.test(name)||H_POS.test(pos))return;const idv=col.id>=0?c[col.id]:'';if(/^2000000[12]$/.test(idv))return;const dd=c.slice(col.d,col.d+31).filter(Boolean);if(!pos&&!idv&&!dd.length)return;if(dd.length&&dd.every(x=>/^(จ|อ|พ|พฤ|ศ|ส|อา|mon|tue|wed|thu|fri|sat|sun)\.?$/i.test(x)))return;
     out.push({id:col.id>=0?c[col.id]:'',name,nick:col.nick>=0?c[col.nick]:'',pos,d:c.slice(col.d,col.d+31)})});
   return normStaff(out)}
 function rosterCheck(list){const W=[];const ids=new Map();for(const s of list)ids.set(s.id,(ids.get(s.id)||0)+1);
@@ -374,16 +374,17 @@ $('dlgF').addEventListener('submit',e=>{if(e.submitter&&e.submitter.value!=='sav
   writeRec(b,k,editId,{in:tin,out:tout,note:$('dNote').value.trim(),via:'manual'}).catch(()=>{})});
 
 /* ---------- routing / roles ---------- */
-const VIEWS={kiosk:['kiosk'],office:['office'],monitor:['monitor'],report:['report'],setup:['setup']};
+const VIEWS={kiosk:['kiosk'],office:['office'],monitor:['monitor'],shift:['shift'],report:['report'],setup:['setup']};
 function allowed(v){return S.role==='admin'||(S.role==='sup'&&v!=='setup')||(S.role==='kiosk'&&v==='kiosk')}
 function route(){
   if(SC.b&&SC.t)return;
   let v=(location.hash||'').slice(1);if(!VIEWS[v])v=S.role==='kiosk'?'kiosk':S.role==='admin'?'monitor':'office';
   if(!allowed(v))v=S.role==='kiosk'?'kiosk':'office';
   for(const x of Object.keys(VIEWS))$(x).hidden=x!==v;
-  for(const [id,x] of [['navK','kiosk'],['navO','office'],['navM','monitor'],['navR','report'],['navS','setup']]){$(id).hidden=!allowed(x);if(x===v)$(id).setAttribute('aria-current','page');else $(id).removeAttribute('aria-current')}
-  $('brSel').hidden=S.role!=='admin'||v==='monitor'||v==='setup'||v==='report';
+  for(const [id,x] of [['navK','kiosk'],['navO','office'],['navM','monitor'],['navE','shift'],['navR','report'],['navS','setup']]){$(id).hidden=!allowed(x);if(x===v)$(id).setAttribute('aria-current','page');else $(id).removeAttribute('aria-current')}
+  $('brSel').hidden=S.role!=='admin'||v==='monitor'||v==='setup'||v==='report'||v==='shift';
   if(v==='report')initReport();
+  if(v==='shift')initShift();
   if(v==='kiosk'){setTimeout(()=>$('q').focus(),50);loadWx()}
   if(v==='monitor')loadMonitor();
   if(v==='setup')renderSetup();
@@ -638,6 +639,92 @@ async function login(code){
   if(j.role==='admin'&&!(j.branches||[]).length)banner('ยังไม่ได้ตั้งค่าสาขา ไปที่ Setup เพื่อเพิ่มสาขา พิกัด และ PIN');
   fillBrSel();setBranch(b);route();
 }
+/* ---------- ตารางกะ: สร้าง / แก้ในเว็บ (หัวหน้างาน = สาขาตัวเอง, HO = ทุกสาขา) ---------- */
+const E={b:'',m:'',rows:[],code:'5',drag:false,dirty:false,src:''};
+const WD_TH=['อา','จ','อ','พ','พฤ','ศ','ส'];
+const E_CODES=['4','5','6','7','8','10','12','14','21','W5','W14','W21','F','C','V','S','ลา'];
+const posGroup3=raw=>{raw=String(raw||'').replace(/\s+/g,' ').trim();if(!raw||raw==='-')return 'อื่น ๆ';if(/supervisor|fulfil+ment\s*manager|section\s*manager|^ffm\b|^sm[_\s-]/i.test(raw))return 'Supervisor/FFM';return /loader/i.test(raw)?'Loader':/picker/i.test(raw)?'Picker':/planner|admin/i.test(raw)?'Planner':'อื่น ๆ'};
+const eDays=()=>{const [y,mm]=E.m.split('-').map(Number);return new Date(y,mm,0).getDate()};
+const eWd=d=>{const [y,mm]=E.m.split('-').map(Number);return new Date(y,mm-1,d).getDay()};
+const cKind=c=>!c?'':c==='F'?'off':/^W\d/.test(c)?'w':/^\d+$/.test(c)?'on':/^(C|V|S|ลา)$/.test(c)?'lv':'bad';
+const prevMon=m=>{const [y,mm]=m.split('-').map(Number);const d=new Date(y,mm-2,1);return d.getFullYear()+'-'+pad(d.getMonth()+1)};
+function eSetDirty(v){E.dirty=v;$('eSave').classList.toggle('pulse',v);$('eState').textContent=v?'● ยังไม่ได้บันทึก':(E.src||'')}
+function initShift(){
+  const o=S.branches.map(b=>`<option value="${esc(b.id)}">${esc(b.name||b.id)}</option>`).join('');
+  if($('eBr').innerHTML!==o)$('eBr').innerHTML=o;$('eBr').disabled=S.role!=='admin';
+  if(!$('eBr').value||S.role!=='admin')$('eBr').value=S.branch;
+  if(!$('eMon').value){const n=new Date();n.setDate(1);n.setMonth(n.getMonth()+1);$('eMon').value=n.getFullYear()+'-'+pad(n.getMonth()+1)}
+  if(!$('ePal').innerHTML){$('eInfo').checked=innerWidth>700;$('ePal').innerHTML=E_CODES.map(c=>`<button type="button" data-c="${esc(c)}" class="ec ${cKind(c)}">${esc(c)}</button>`).join('')+`<button type="button" data-c="" class="ec er" title="ยางลบ">ลบ</button><input id="eCust" placeholder="อื่น ๆ เช่น 9, W7" maxlength="4" size="8">`;eSelCode(E.code)}
+  if(E.b!==$('eBr').value||E.m!==$('eMon').value)eOpen();
+}
+function eSelCode(c){E.code=c;for(const x of $('ePal').querySelectorAll('.ec'))x.setAttribute('aria-pressed',x.dataset.c===c);$('eNow').innerHTML=c?'กำลังใส่รหัส <b class="ecell '+cKind(c)+'">'+esc(c)+'</b> · คลิกหรือลากบนช่องวันที่':'กำลังใช้ <b>ยางลบ</b> · คลิกหรือลากเพื่อล้างช่อง'}
+async function eFetch(b,m){try{const j=await call({op:'get',path:P.roster(b,m)});if(j.exists&&Array.isArray(j.data.staff))return {list:normStaff(j.data.staff),db:1}}catch(e){if(/403|สิทธิ์/.test(e.message))throw e}
+  const loc=S.rosters[b+'|'+m];return loc&&loc.length?{list:loc.map(s=>({...s,d:s.d.slice()})),db:0}:null}
+async function eOpen(force){
+  const b=$('eBr').value||S.branch,m=$('eMon').value;if(!m)return;
+  if(!force&&E.dirty&&(E.b!==b||E.m!==m)&&!confirm('ตารางกะ '+E.m+' ยังไม่ได้บันทึก ต้องการเปิดเดือนอื่นโดยไม่บันทึกหรือไม่?')){$('eBr').value=E.b;$('eMon').value=E.m;return}
+  E.b=b;E.m=m;$('eMsg').textContent='กำลังโหลด…';let r=null;try{r=await eFetch(b,m)}catch(e){$('eMsg').textContent=e.message;return}
+  E.rows=r?r.list.map(s=>({id:s.id.startsWith('X-')?'':s.id,name:s.name,nick:s.nick,pos:s.pos,d:Array.from({length:31},(_,i)=>s.d[i]||'')})):[];
+  E.src=r?(r.db?'✓ ตารางที่บันทึกในระบบ':'ตารางตัวอย่างในเว็บ (ยังไม่เคยบันทึก)'):'ยังไม่มีตารางกะเดือนนี้';
+  $('eMsg').textContent=r?'':'ยังไม่มีตารางกะเดือนนี้ · กด "คัดลอกจากเดือนก่อน" หรือ "+ เพิ่มพนักงาน" เพื่อเริ่ม';
+  eSetDirty(false);eFillAdd();eRender()}
+function eFillAdd(){const have=new Set(E.rows.map(r=>r.id).filter(Boolean));const opts=staffOf(E.b).filter(s=>s.id&&!have.has(s.id)&&!String(s.id).startsWith('X-')).sort((a,b)=>String(a.nick).localeCompare(String(b.nick),'th'));
+  $('eAddSel').innerHTML='<option value="">พนักงานใหม่ (กรอกเอง)</option>'+opts.map(s=>`<option value="${esc(s.id)}">${esc(s.nick)} · ${esc(s.id)}${s.pos?' · '+esc(s.pos):''}</option>`).join('')}
+function eRender(){
+  const nd=eDays(),R=E.rows,showInfo=$('eInfo').checked;$('eGrid').classList.toggle('noinfo',!showInfo);
+  const posList=[...new Set([...POS(),...staffOf(E.b).map(s=>s.pos),...R.map(r=>r.pos)].filter(p=>p&&p!=='อื่น ๆ'))].sort();
+  $('ePosL').innerHTML=posList.map(p=>`<option value="${esc(p)}">`).join('');
+  const dh=Array.from({length:nd},(_,i)=>{const w=eWd(i+1);return `<th class="dd${w===0?' sun':w===6?' sat':''}" data-col="${i}"><span>${WD_TH[w]}</span>${i+1}</th>`}).join('');
+  const head=`<thead><tr><th class="sx">#</th><th class="sk">ชื่อเล่น</th><th class="inf">ตำแหน่ง</th><th class="inf">รหัส</th><th class="inf">ชื่อ-สกุล</th>${dh}<th class="n">วันทำงาน</th><th></th></tr></thead>`;
+  const body=R.map((r,ri)=>{const wk=r.d.slice(0,nd).filter(c=>startOf(c)!=null).length;
+    return `<tr data-r="${ri}"><td class="sx n">${ri+1}</td><td class="sk"><input data-f="nick" value="${esc(r.nick)}" placeholder="ชื่อเล่น"><small>${esc(posGroup3(r.pos))}</small></td><td class="inf"><input data-f="pos" list="ePosL" value="${esc(r.pos)}" placeholder="ไม่ระบุ = อื่น ๆ"></td><td class="inf"><input data-f="id" value="${esc(r.id)}" placeholder="8 หลัก" inputmode="numeric"></td><td class="inf"><input data-f="name" value="${esc(r.name)}" placeholder="ชื่อ-สกุล"></td>`+
+      r.d.slice(0,nd).map((c,di)=>`<td class="ecell ${cKind(c)}" data-d="${di}">${esc(c)}</td>`).join('')+`<td class="n"><b>${wk}</b></td><td class="ra"><button type="button" class="eFill" title="เติมรหัสที่เลือกในช่องว่างทั้งแถว">เติมแถว</button><button type="button" class="eDel" title="ลบคนนี้ออกจากตาราง">✕</button></td></tr>`}).join('');
+  const G=['Picker','Loader','Planner','อื่น ๆ'];const cnt=g=>Array.from({length:nd},(_,di)=>R.filter(r=>(g==='*'?posGroup3(r.pos)!=='Supervisor/FFM':posGroup3(r.pos)===g)&&startOf(r.d[di])!=null).length);
+  const foot=`<tfoot>${[...G.filter(g=>R.some(r=>posGroup3(r.pos)===g)),'*'].map(g=>`<tr class="${g==='*'?'tot':''}"><td class="sx"></td><td class="sk"><b>${g==='*'?'รวมทำงาน':esc(g)}</b></td><td class="inf"></td><td class="inf"></td><td class="inf"></td>${cnt(g).map(n=>`<td class="n">${n||''}</td>`).join('')}<td></td><td></td></tr>`).join('')}</tfoot>`;
+  $('eGrid').innerHTML=head+'<tbody>'+body+'</tbody>'+foot;
+  $('eSum').textContent=R.length+' คน · '+new Set(R.map(r=>r.pos||'อื่น ๆ')).size+' ตำแหน่ง · ไม่รวม Supervisor/FFM/Section Manager ในแถวรวม';
+  $('eEmpty').hidden=R.length>0}
+function eCellUpd(td){const ri=+td.parentNode.dataset.r,di=+td.dataset.d,c=E.code;const r=E.rows[ri];if(!r||r.d[di]===c)return;r.d[di]=c;td.textContent=c;td.className='ecell '+cKind(c);eSetDirty(true);eFootSoon()}
+let eFT=0;function eFootSoon(){clearTimeout(eFT);eFT=setTimeout(()=>{const sx=$('eWrap').scrollLeft;eRender();$('eWrap').scrollLeft=sx},E.drag?400:60)}
+$('ePal').addEventListener('click',e=>{const b=e.target.closest('.ec');if(b)eSelCode(b.dataset.c)});
+$('ePal').addEventListener('input',e=>{if(e.target.id!=='eCust')return;const c=normCode(e.target.value);if(c)eSelCode(c)});
+$('eGrid').addEventListener('pointerdown',e=>{const td=e.target.closest('td.ecell');if(!td)return;e.preventDefault();E.drag=e.pointerType==='mouse';eCellUpd(td)});
+$('eGrid').addEventListener('pointerover',e=>{if(!E.drag)return;const td=e.target.closest('td.ecell');if(td)eCellUpd(td)});
+window.addEventListener('pointerup',()=>{if(E.drag){E.drag=false;eFootSoon()}});
+$('eGrid').addEventListener('input',e=>{const f=e.target.dataset.f;if(!f)return;const r=E.rows[+e.target.closest('tr').dataset.r];r[f]=f==='id'?e.target.value.trim():e.target.value;eSetDirty(true)});
+$('eGrid').addEventListener('change',e=>{if(e.target.dataset.f==='pos'){e.target.value=normPos(e.target.value);E.rows[+e.target.closest('tr').dataset.r].pos=e.target.value;eFootSoon()}});
+$('eGrid').addEventListener('click',e=>{const tr=e.target.closest('tr[data-r]');if(!tr)return;const ri=+tr.dataset.r;
+  if(e.target.closest('.eDel')){const r=E.rows[ri];if(!confirm('ลบ '+(r.nick||r.name||'แถวนี้')+' ออกจากตารางเดือนนี้?'))return;E.rows.splice(ri,1);eSetDirty(true);eFillAdd();eRender()}
+  else if(e.target.closest('.eFill')){const nd=eDays(),r=E.rows[ri];for(let i=0;i<nd;i++)if(!r.d[i])r.d[i]=E.code;eSetDirty(true);eRender()}});
+$('eGrid').addEventListener('click',e=>{const th=e.target.closest('th.dd');if(!th)return;const di=+th.dataset.col;if(!E.rows.length)return;
+  if(!confirm('ใส่รหัส "'+(E.code||'ว่าง')+'" ให้ทุกคน ในวันที่ '+(di+1)+' ?'))return;for(const r of E.rows)r.d[di]=E.code;eSetDirty(true);eRender()});
+$('eAdd').onclick=()=>{const id=$('eAddSel').value,s=id?staffById(E.b,id):null;E.rows.push({id:s?s.id:'',name:s?s.name:'',nick:s?s.nick:'',pos:s?s.pos:'',d:Array(31).fill('')});eSetDirty(true);eFillAdd();eRender();
+  const w=$('eWrap');w.scrollTop=w.scrollHeight;const tr=$('eGrid').querySelector('tbody tr:last-child');if(tr){tr.scrollIntoView({block:'nearest'});const i=tr.querySelector(s?'.ecell':'[data-f=nick]');if(!s&&i)i.focus()}};
+$('eCopy').onclick=async()=>{const pm=prevMon(E.m);let r=null;try{r=await eFetch(E.b,pm)}catch(e){return $('eMsg').textContent=e.message}
+  if(!r||!r.list.length)return $('eMsg').textContent='ไม่พบตารางกะเดือน '+pm+' ของสาขานี้';
+  const withCodes=confirm('คัดลอกจากเดือน '+pm+' ('+r.list.length+' คน)\n\nกด OK = คัดลอกรายชื่อ + กะ (เรียงตามวันในสัปดาห์เดิม)\nกด Cancel = คัดลอกเฉพาะรายชื่อ');
+  if(E.rows.some(x=>x.d.some(Boolean))&&!confirm('ตารางเดือนนี้มีข้อมูลอยู่แล้ว ต้องการแทนที่ทั้งหมดหรือไม่?'))return;
+  const [py,pmm]=pm.split('-').map(Number),pnd=new Date(py,pmm,0).getDate(),nd=eDays();
+  const firstOf=w=>{for(let d=1;d<=7;d++)if(new Date(py,pmm-1,d).getDay()===w)return d};
+  E.rows=r.list.map(s=>({id:s.id.startsWith('X-')?'':s.id,name:s.name,nick:s.nick,pos:s.pos,d:Array.from({length:31},(_,i)=>{if(!withCodes||i>=nd)return '';const w=eWd(i+1);let pd=firstOf(w)+7*Math.floor(i/7);while(pd>pnd)pd-=7;return s.d[pd-1]||''})}));
+  E.src='คัดลอกจาก '+pm;$('eMsg').textContent='✓ คัดลอก '+E.rows.length+' คนจากเดือน '+pm+(withCodes?' พร้อมกะ (ตามวันในสัปดาห์) ตรวจแล้วกด บันทึก':' · ใส่กะแล้วกด บันทึก');eSetDirty(true);eFillAdd();eRender()};
+function eClean(){const nd=eDays();return E.rows.filter(r=>String(r.name||r.nick||r.id).trim()).map(r=>({id:normId(r.id),name:String(r.name||'').replace(/\s+/g,' ').trim(),nick:String(r.nick||'').trim(),pos:normPos(r.pos),d:Array.from({length:31},(_,i)=>i<nd?normCode(r.d[i]):'')}))}
+$('eSave').onclick=async()=>{const list=eClean();if(!list.length)return $('eMsg').textContent='ยังไม่มีพนักงานในตาราง';
+  const noName=list.filter(s=>!s.name&&!s.nick).length;if(noName)return $('eMsg').textContent='มี '+noName+' แถวที่ไม่มีชื่อ กรอกชื่อเล่นหรือชื่อ-สกุลก่อน';
+  const ids=new Map();for(const s of list)if(s.id)ids.set(s.id,(ids.get(s.id)||0)+1);const dup=[...ids].filter(([,n])=>n>1).map(([k])=>k);if(dup.length)return $('eMsg').textContent='รหัสซ้ำ: '+dup.join(', ')+' แก้ให้ไม่ซ้ำก่อนบันทึก';
+  const norm=normStaff(list),W=rosterCheck(norm).filter(w=>!/ไม่มีรหัส/.test(w));
+  if(W.length&&!confirm('พบสิ่งที่ควรตรวจ:\n'+W.join('\n')+'\n\nบันทึกต่อหรือไม่?'))return;
+  $('eMsg').textContent='กำลังบันทึก…';
+  try{await call({op:'set',path:P.roster(E.b,E.m),data:{month:E.m,branch:E.b,staff:norm,at:Date.now(),by:S.role}});const a=norm.slice();a.__db=1;S.rosters[E.b+'|'+E.m]=a;
+    E.src='✓ ตารางที่บันทึกในระบบ';eSetDirty(false);$('eMsg').textContent='✓ บันทึกตารางกะ '+E.m+' ของ '+brName(E.b)+' แล้ว '+norm.length+' คน';rosterInfo();renderLive()}catch(e){$('eMsg').textContent='บันทึกไม่สำเร็จ: '+e.message}};
+$('eXlsx').onclick=async()=>{try{await loadXlsx()}catch(e){return $('eMsg').textContent=e.message}
+  const [y,mm]=E.m.split('-').map(Number),nd=eDays(),list=eClean();
+  const ws=XLSX.utils.aoa_to_sheet([['ตารางกะ ประจำเดือน '+TH_MON[mm-1]+' '+(y+543)+' · '+brName(E.b)],['ลำดับ','รหัส','ชื่อ-สกุล','ชื่อเล่น','ตำแหน่ง','เบอร์โทร','วันหยุด',...Array.from({length:nd},(_,i)=>i+1)],['','','','','','','',...Array.from({length:nd},(_,i)=>WD_TH[eWd(i+1)])],
+    ...list.map((s,i)=>[i+1,s.id,s.name,s.nick,s.pos,'','',...s.d.slice(0,nd).map(c=>/^\d+$/.test(c)?+c:c)])]);
+  ws['!cols']=[{wch:6},{wch:11},{wch:26},{wch:10},{wch:24},{wch:12},{wch:8},...Array(nd).fill({wch:4.5})];
+  const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,(TH_MON[mm-1].replace(/\./g,'')+' '+(y+543)));XLSX.writeFile(wb,'roster_'+E.b+'_'+E.m+'.xlsx')};
+$('eLoad').onclick=()=>eOpen();$('eBr').onchange=()=>eOpen();$('eMon').onchange=()=>eOpen();$('eInfo').onchange=()=>eRender();
+window.addEventListener('beforeunload',e=>{if(E.dirty){e.preventDefault();e.returnValue=''}});
 $('gateF').addEventListener('submit',e=>{e.preventDefault();login($('gateC').value.trim())});
 $('day').value=S.day;$('mon').value=S.day.slice(0,7);$('impMon').value=S.day.slice(0,7);$('mDay').value=S.day;
 renderRecent();const SCAN=scanMode();if(!SCAN)login(API.code);
