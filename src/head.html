@@ -43,7 +43,7 @@ main{max-width:1240px;margin:0 auto;padding:0 16px 48px}
 .date{font-size:18px;margin:4px 0 20px}
 #q{width:100%;font-size:20px;min-height:56px;border:2px solid var(--char);background:#fff;color:#16191d}
 .shiftBtns{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:16px 0 12px}
-.shiftBtns button{min-height:64px;font-size:18px;font-weight:700;border:2px solid currentColor;background:transparent;color:inherit;line-height:1.15}
+.shiftBtns button{min-height:64px;font-size:17px;font-weight:700;border:2px solid currentColor;background:transparent;color:inherit;line-height:1.15}
 .shiftBtns button span{display:block;font-size:13px;font-weight:400}
 .shiftBtns button[aria-pressed=true]{background:var(--char);color:var(--y);border-color:var(--char)}
 .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:8px}
@@ -207,7 +207,7 @@ main>.bar .note{color:#ffe1e5}
     <input id="q" autocomplete="off" inputmode="search" placeholder="เช่น 20287918 หรือ จิ๊บ">
     <div class="card" id="pick"><p class="hint">หรือแตะชื่อตัวเองด้านล่าง เพื่อลงเวลาเข้า/ออกงาน</p></div>
     <div class="shiftBtns" id="kShifts"></div>
-    <div class="tiles" id="tiles"></div>
+    <h3 id="tileHead" style="font-size:20px;margin:6px 0 2px"></h3><div class="tiles" id="tiles"></div>
     <p class="hint" id="tileHint"></p>
     <p id="geoNote" class="hint"></p>
     <div><h3>ลงเวลาล่าสุด</h3><ul id="recent"></ul></div>
