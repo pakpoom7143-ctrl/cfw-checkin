@@ -157,6 +157,19 @@ nav a[aria-current=page]{background:#fff;color:var(--brand);border-color:#fff;fo
 .kpi.hl{background:var(--brand);color:#fff}
 .kpi.warn .num{color:var(--brand)}
 
+/* หัวเว็บสีขาว · แถบตัวกรองสีแดงลายผ้า (ตามที่ผู้ใช้ขอ 16/12/2569) */
+header{background:var(--bg);color:var(--ink);border-bottom:6px solid var(--brand)}
+header small{color:var(--brand);opacity:1}
+nav a,nav button{color:var(--ink);border-color:var(--line)}
+nav a[aria-current=page]{background:var(--brand);color:#fff;border-color:var(--brand)}
+nav select{background:var(--brand);color:#fff;border:0;font-weight:600}
+#mBr{color:var(--brand);font-weight:600}
+nav select option{background:#fff;color:#16191d}
+main>.bar{background:url(/vendor/red-tile.png) repeat,var(--brand);color:#fff;border-radius:14px;padding:16px 18px;margin:20px 0}
+main>.bar label{color:#fff}
+main>.bar input,main>.bar select{background:#fff;color:#16191d;border-color:#fff}
+main>.bar button{background:#fff;color:var(--brand);border-color:#fff;font-weight:600}
+main>.bar .note{color:#ffe1e5}
 </style><script src="/vendor/qrcode.js"></script><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script></head>
 <body>
 <header>
