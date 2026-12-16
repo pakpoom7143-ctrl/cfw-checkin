@@ -198,6 +198,7 @@ function renderOffice(){
   $('kpis').innerHTML=[
     ['hl',inNow+'<span style="font-size:.45em"> / '+onPlan+'</span>','อยู่ในงานตอนนี้ / แผนชั่วโมงนี้'],
     ['',sm.show+'<span style="font-size:.45em"> / '+sm.plan+'</span>','เข้างานวันนี้ · '+pct+'% ของแผน'],
+    ['',sm.out+'<span style="font-size:.45em"> / '+sm.show+'</span>','ออกงานแล้ว (สะสม) / เข้างาน'],
     [sm.late?'warn':'',sm.late,'มาสาย (เกิน '+(+C().grace||0)+' นาที)'],
     [sm.miss?'warn':'',sm.miss,'ยังไม่มา (กะเริ่มแล้ว)'],
     [absN?'bad':'',absN,'ขาดงาน'],
@@ -259,11 +260,11 @@ function renderMonitor(){
   const M=S.mon;if(!M)return;const now=Date.now(),today=key(new Date());
   const brs=M.scope==='*'?S.branches.map(b=>b.id):[M.scope];
   const sumFor=(b,k)=>withDays(M.days,()=>{if(!M.days[b+'|'+k])S.days[b+'|'+k]={};return summarize(dayList(b,k,now))});
-  const add=(A,x)=>{A.plan+=x.plan;A.show+=x.show;A.late+=x.late;A.abs+=x.abs;A.miss+=x.miss;if(x.avg!=null){A.wSum+=x.avg*x.wN;A.wN+=x.wN}for(const p in x.byPos){const t=A.byPos[p]||(A.byPos[p]={plan:0,show:0});t.plan+=x.byPos[p].plan;t.show+=x.byPos[p].show}return A};
-  const zero=()=>({plan:0,show:0,late:0,abs:0,miss:0,wSum:0,wN:0,byPos:{}});
+  const add=(A,x)=>{A.plan+=x.plan;A.show+=x.show;A.late+=x.late;A.abs+=x.abs;A.miss+=x.miss;A.out+=x.out;if(x.avg!=null){A.wSum+=x.avg*x.wN;A.wN+=x.wN}for(const p in x.byPos){const t=A.byPos[p]||(A.byPos[p]={plan:0,show:0});t.plan+=x.byPos[p].plan;t.show+=x.byPos[p].show}return A};
+  const zero=()=>({out:0,plan:0,show:0,late:0,abs:0,miss:0,wSum:0,wN:0,byPos:{}});
   const perBr=brs.map(b=>({b,x:sumFor(b,M.k)}));const tot=perBr.reduce((A,r)=>add(A,r.x),zero());
   const avg=A=>A.wN?A.wSum/A.wN:null;
-  $('mKpis').innerHTML=[['hl',tot.show+'<span style="font-size:.45em"> / '+tot.plan+'</span>','คนทำงานวันนี้ / ตามแผน'],['',dur(avg(tot)),'ชม.ทำงานเฉลี่ยต่อคน'],[tot.abs?'bad':'',tot.abs,'ขาดงาน / ลา'],[tot.miss?'bad':'',tot.miss,'ยังไม่มา (กะเริ่มแล้ว)'],[tot.late?'bad':'',tot.late,'มาสาย']].map(([c,n,l])=>`<div class="kpi ${c}"><div class="num">${n}</div><p>${l}</p></div>`).join('');
+  $('mKpis').innerHTML=[['hl',tot.show+'<span style="font-size:.45em"> / '+tot.plan+'</span>','คนทำงานวันนี้ / ตามแผน'],['',tot.out+'<span style="font-size:.45em"> / '+tot.show+'</span>','ออกงานแล้ว (สะสม)'],['',dur(avg(tot)),'ชม.ทำงานเฉลี่ยต่อคน'],[tot.abs?'bad':'',tot.abs,'ขาดงาน / ลา'],[tot.miss?'bad':'',tot.miss,'ยังไม่มา (กะเริ่มแล้ว)'],[tot.late?'bad':'',tot.late,'มาสาย']].map(([c,n,l])=>`<div class="kpi ${c}"><div class="num">${n}</div><p>${l}</p></div>`).join('');
   const star=new Set(POSL().filter(p=>String(p.kw).trim()==='*').map(p=>p.name));const PS=POS().filter(p=>!star.has(p)||(tot.byPos[p]&&(tot.byPos[p].plan||tot.byPos[p].show)));
   $('mBranchBox').hidden=brs.length<2&&S.role!=='admin';
   $('mBrSub').textContent=thDate(M.k)+' · Show/Plan แยกตามตำแหน่ง · กดชื่อสาขาเพื่อเปิด Back-office ของสาขานั้น';
