@@ -753,13 +753,13 @@ function parseRoster(txt){
     for(const rr of [c,L[r+1]||[],L[r+2]||[]]){const k=rr.findIndex((x,ix)=>ix>Math.max(nm,ps)&&dayOfHeader(x)===1);if(k>=0){col.d=k;break}}
     if(col.d<0)col.d=Math.max(nm,ps,col.nick,col.id)+3;break}
   const out=[];
-  L.forEach((c,r)=>{if(r<=hi)return;const name=c[col.name]||'',pos=c[col.pos]||'';if(!name||H_NAME.test(name)||H_POS.test(pos))return;const idv=col.id>=0?c[col.id]:'';if(/^2000000[12]$/.test(idv))return;const dd=c.slice(col.d,col.d+31).filter(Boolean);if(!pos&&!idv&&!dd.length)return;if(dd.length&&dd.every(x=>/^(จ|อ|พ|พฤ|ศ|ส|อา|mon|tue|wed|thu|fri|sat|sun)\.?$/i.test(x)))return;
+  L.forEach((c,r)=>{if(r<=hi)return;const name=c[col.name]||'',pos=c[col.pos]||'';if(!name||H_NAME.test(name)||H_POS.test(pos))return;const idv=col.id>=0?c[col.id]:'';if(/^2000000[12]$/.test(idv))return;const dd=c.slice(col.d,col.d+31).filter(Boolean);if(!pos&&!idv&&!dd.length)return;if(dd.length&&dd.every(x=>/^(จ|อ|พ|พฤ|ศ|ส|อา|mon|tue|wed|thu|fri|sat|sun)\.?$/i.test(x)))return;if(!idv&&!dd.some(x=>/^(W?\d{1,2}(\.0+)?|W|F|C|V|S|ลา|off|al)$/i.test(x.replace(/\s+/g,''))))return;
     out.push({id:col.id>=0?c[col.id]:'',name,nick:col.nick>=0?c[col.nick]:'',pos,d:c.slice(col.d,col.d+31)})});
   return normStaff(out)}
 function rosterCheck(list){const W=[];const ids=new Map();for(const s of list)ids.set(s.id,(ids.get(s.id)||0)+1);
   const dup=[...ids].filter(([,n])=>n>1).map(([k])=>k);if(dup.length)W.push('รหัสซ้ำ: '+dup.slice(0,5).join(', '));
   const noId=list.filter(s=>s.id.startsWith('X-')).length;if(noId)W.push(noId+' คนไม่มีรหัสพนักงาน (ใช้ชื่อเล่นแทน)');
-  const bad=new Set();for(const s of list)for(const c of s.d)if(c&&!/^(W?\d{1,2}|F|C|V|S|ลา)$/.test(c))bad.add(c);if(bad.size)W.push('รหัสกะที่ระบบไม่รู้จัก: '+[...bad].slice(0,8).join(', '));
+  const bad=new Set();for(const s of list)for(const c of s.d)if(c&&!/^(W?\d{1,2}|W|F|C|V|S|ลา)$/.test(c))bad.add(c);if(bad.size)W.push('รหัสกะที่ระบบไม่รู้จัก: '+[...bad].slice(0,8).join(', '));
   const hrs=new Set();for(const s of list)for(const c of s.d){const h=startOf(c);if(h!=null&&h>23)hrs.add(c)}if(hrs.size)W.push('ชั่วโมงเริ่มกะเกิน 23: '+[...hrs].join(', '));
   return W}
 function rosterPreview(list,src){
