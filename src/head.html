@@ -285,7 +285,8 @@ h2{font-size:22px;margin-top:28px}
     <details style="border:0;padding:0;margin-top:10px"><summary class="note" style="font-weight:400">หรือคัดลอกแถวจาก Excel มาวาง</summary>
     <textarea id="impTxt" placeholder="เลือกแถวพนักงานตั้งแต่คอลัมน์ ลำดับ ถึงวันสุดท้ายของเดือน คัดลอก แล้ววางที่นี่"></textarea></details>
     <p class="note" id="impPrev"></p>
-    <div class="row"><button id="impBtn" class="pri">บันทึกตารางกะ</button><span class="note" id="impMsg"></span></div>
+    <div class="scroll"><table class="stack" id="impTbl" style="font-size:14px"></table></div>
+    <div class="row" style="margin-top:10px"><button id="impBtn" class="pri">บันทึกตารางกะ</button><button id="impTpl">ดาวน์โหลด Template มาตรฐาน</button><span class="note" id="impMsg"></span></div>
     <p class="note">รหัสกะ: ตัวเลข = ชั่วโมงเริ่มงาน (เช่น 5 = 05:00) · W5 = ทำงานวันหยุดกะ 5 · F = วันหยุด · C = หยุดประเพณี · V = พักร้อน · S/ลา = ลา</p>
     <p class="note" id="rosterInfo"></p>
   </details>

@@ -49,7 +49,7 @@ const qrTok = (br, s) => crypto.createHmac('sha256', KEY + '|qr').update(br + '|
 function qrOk(br, t) { const s = slotOf(Date.now()); for (let i = 0; i <= 4; i++) if (t === qrTok(br, s - i)) return true; return false; }
 async function getRoster(br, m) {
   const d = await getDoc(`b/${br}/roster/${m}`);
-  if (d && Array.isArray(d.staff)) return d.staff;
+  if (d && Array.isArray(d.staff)) return d.staff.map(x => ({ ...x, id: String(x.id ?? '').trim().replace(/\.0+$/, ''), d: (x.d || []).map(c => { const v = String(c ?? '').trim(); return /^\d+(\.0+)?$/.test(v) ? String(+v) : v; }) }));
   return br === 'cfw' && m === '2026-12' && Array.isArray(DEF_ROSTER) ? DEF_ROSTER : [];
 }
 async function getMany(paths) {

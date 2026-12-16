@@ -38,7 +38,7 @@ const P={att:(b,k)=>'b/'+b+'/att/'+k,roster:(b,m)=>'b/'+b+'/roster/'+m};
 
 /* ---------- roster & days ---------- */
 const rosterFor=(b,k)=>S.rosters[b+'|'+k.slice(0,7)]||null;
-async function loadRoster(b,m){const kk=b+'|'+m;if(S.rosters[kk]&&S.rosters[kk].__db)return;try{const j=await call({op:'get',path:P.roster(b,m)});if(j.exists&&Array.isArray(j.data.staff)){const a=j.data.staff.slice();a.__db=1;S.rosters[kk]=a}}catch(e){}}
+async function loadRoster(b,m){const kk=b+'|'+m;if(S.rosters[kk]&&S.rosters[kk].__db)return;try{const j=await call({op:'get',path:P.roster(b,m)});if(j.exists&&Array.isArray(j.data.staff)){const a=normStaff(j.data.staff);a.__db=1;S.rosters[kk]=a}}catch(e){}}
 async function loadPeople(b){try{const j=await call({op:'get',path:'b/'+b+'/people'});S.people[b]=j.exists?(j.data.list||{}):{}}catch(e){}}
 const TYPES=['ประจำ','สัญญา','รายวัน'];
 const typeOf=(b,o)=>(o.r&&o.r.type)||((S.people[b]||{})[o.s.id]||{}).type||(String(o.s.id).startsWith('D-')?'รายวัน':'ประจำ');
@@ -240,7 +240,7 @@ function renderLive(){renderKiosk();renderOffice()}
 async function loadMonthData(br,m){
   const [a,r]=await Promise.all([call({op:'list',kind:'att',branch:br,month:m}),call({op:'list',kind:'roster',branch:br,month:m})]);
   const days={};for(const d of a.docs){const [,b,,k]=d.path.split('/');days[b+'|'+k]=d.data}
-  for(const d of r.docs){const [,b,,mm]=d.path.split('/');if(Array.isArray(d.data.staff)){const s=d.data.staff.slice();s.__db=1;S.rosters[b+'|'+mm]=s}}
+  for(const d of r.docs){const [,b,,mm]=d.path.split('/');if(Array.isArray(d.data.staff)){const s=normStaff(d.data.staff);s.__db=1;S.rosters[b+'|'+mm]=s}}
   return days;
 }
 function withDays(days,fn){const save=S.days;S.days={...S.days,...days};try{return fn()}finally{S.days=save}}
@@ -315,21 +315,54 @@ async function saveBranches(){
 }
 
 /* ---------- import / misc ---------- */
+/* ---------- แปลงตารางกะทุกแบบให้เป็นรูปแบบมาตรฐาน ---------- */
+// รูปแบบมาตรฐาน: {id, name, nick, pos, d:[รหัสกะวันที่ 1..31]} · รหัสกะ: เลขชั่วโมง (5, 14) / W5 / F / C / V / S / ลา
+function normCode(v){let x=String(v??'').trim().replace(/\s+/g,'');if(!x)return '';
+  if(/^\d+(\.0+)?$/.test(x))return String(+x);
+  let m=/^(\d{1,2})[:.]00$/.exec(x);if(m)return String(+m[1]);
+  m=/^w(\d{1,2})$/i.exec(x);if(m)return 'W'+(+m[1]);
+  if(/^(f|off|หยุด|ห)$/i.test(x))return 'F';if(/^(c|ประเพณี)$/i.test(x))return 'C';if(/^(v|al|พักร้อน|พร)$/i.test(x))return 'V';if(/^(s|sl|ลาป่วย|ป)$/i.test(x))return 'S';if(/^(ลา|ลากิจ|pl|l)$/i.test(x))return 'ลา';
+  return x.toUpperCase()}
+function normPos(v){let x=String(v??'').replace(/\s+/g,' ').trim();if(!x)return '';
+  x=x.replace(/\bstaff\s*(\d)/ig,'Staff $1').replace(/\s*-\s*/g,' - ').replace(/\badmind\b/ig,'Admin').replace(/\btemp\b\.?/ig,'Temporary').replace(/Temporary(\s*-\s*|\s+)(?!\()/g,'Temporary-').replace(/\s*\(\s*/g,' (').replace(/\s*\)/g,')');
+  return x.replace(/(^|[\s(\-\/])([a-z])/g,(a,b,c)=>b+c.toUpperCase())}
+function normId(v){let x=String(v??'').trim();if(/^\d+\.0+$/.test(x))x=String(parseInt(x,10));if(/^\d+(\.\d+)?e\+\d+$/i.test(x))x=String(Math.round(+x));return x.replace(/\s+/g,'')}
+const shortName=n=>n.replace(/^(นางสาว|นาง|นาย|น\.ส\.|Mr\.?|Ms\.?|Mrs\.?|Miss)\s*/i,'').split(' ')[0];
+function normStaff(list){if(!Array.isArray(list))return list;return list.map(s=>{const name=String(s.name||'').replace(/\s+/g,' ').trim();const nick=String(s.nick||'').trim()||shortName(name);
+  return {id:normId(s.id)||('X-'+nick),name,nick,pos:normPos(s.pos),d:Array.from({length:31},(_,i)=>normCode((s.d||[])[i]))}})}
+const H_ID=/^(รหัส|รหัสพนักงาน|emp\.?\s*(id|no|code)|employee\s*(id|no|code)|id|staff\s*id|code)$/i,H_NAME=/^(ชื่อ\s*-?\s*(สกุล|นามสกุล)|ชื่อ|name|full\s*name|employee\s*name)$/i,H_NICK=/^(ชื่อเล่น|nick\s*name|nickname|nick)$/i,H_POS=/^(ตำแหน่ง(งาน)?|position|job\s*title|role)$/i;
+function dayOfHeader(x){x=String(x||'').trim();if(/^\d{1,2}$/.test(x))return +x;let m=/^(\d{1,2})[\/.-](\d{1,2})([\/.-]\d{2,4})?$/.exec(x);if(m)return +m[1]<=12&&+m[2]>12?null:+m[1]===1||+m[2]===1?1:null;m=/^\d{4}-\d{2}-(\d{2})/.exec(x);if(m)return +m[1];return null}
 function parseRoster(txt){
-  // อ่านหัวตาราง (รหัส / ชื่อ-สกุล / ชื่อเล่น / ตำแหน่ง / วันที่ 1) ถ้าหาไม่เจอ ใช้ลำดับคอลัมน์มาตรฐาน
   const L=txt.split(/\r?\n/).map(l=>l.split('\t').map(x=>(x||'').trim().replace(/\s+/g,' ')));
   let col={id:1,name:2,nick:3,pos:4,d:7},hi=-1;
-  for(let r=0;r<Math.min(L.length,15);r++){const c=L[r];const f=t=>c.findIndex(t);
-    const nm=f(x=>x==='ชื่อ-สกุล'||x==='ชื่อ - สกุล'||x==='ชื่อ-นามสกุล'||x==='ชื่อ'),ps=f(x=>x.startsWith('ตำแหน่ง'));
-    if(nm<0||ps<0)continue;hi=r;col={id:f(x=>x.startsWith('รหัส')),name:nm,nick:f(x=>x.startsWith('ชื่อเล่น')),pos:ps,d:-1};
-    for(const rr of [c,L[r+1]||[],L[r+2]||[]]){const k=rr.findIndex((x,ix)=>ix>ps&&x==='1');if(k>=0){col.d=k;break}}
+  for(let r=0;r<Math.min(L.length,20);r++){const c=L[r];const f=re=>c.findIndex(x=>re.test(x));
+    const nm=f(H_NAME),ps=f(H_POS);if(nm<0||ps<0)continue;hi=r;col={id:f(H_ID),name:nm,nick:f(H_NICK),pos:ps,d:-1};
+    for(const rr of [c,L[r+1]||[],L[r+2]||[]]){const k=rr.findIndex((x,ix)=>ix>Math.max(nm,ps)&&dayOfHeader(x)===1);if(k>=0){col.d=k;break}}
     if(col.d<0)col.d=Math.max(nm,ps,col.nick,col.id)+3;break}
-  const short=n=>n.replace(/^(นางสาว|นาง|นาย|น\.ส\.|Mr\.?|Ms\.?|Mrs\.?)\s*/i,'').split(' ')[0];
   const out=[];
-  L.forEach((c,r)=>{if(r<=hi||c.length<col.d+1)return;const name=c[col.name]||'',pos=c[col.pos]||'';if(!name||!pos||/^ชื่อ/.test(name))return;
-    const nick=(col.nick>=0?c[col.nick]:'')||short(name);const id=(col.id>=0?c[col.id]:'')||'X-'+nick;
-    out.push({id,name,nick,pos,d:c.slice(col.d,col.d+31)})});
-  return out}
+  L.forEach((c,r)=>{if(r<=hi)return;const name=c[col.name]||'',pos=c[col.pos]||'';if(!name||!pos||H_NAME.test(name)||H_POS.test(pos))return;
+    out.push({id:col.id>=0?c[col.id]:'',name,nick:col.nick>=0?c[col.nick]:'',pos,d:c.slice(col.d,col.d+31)})});
+  return normStaff(out)}
+function rosterCheck(list){const W=[];const ids=new Map();for(const s of list)ids.set(s.id,(ids.get(s.id)||0)+1);
+  const dup=[...ids].filter(([,n])=>n>1).map(([k])=>k);if(dup.length)W.push('รหัสซ้ำ: '+dup.slice(0,5).join(', '));
+  const noId=list.filter(s=>s.id.startsWith('X-')).length;if(noId)W.push(noId+' คนไม่มีรหัสพนักงาน (ใช้ชื่อเล่นแทน)');
+  const bad=new Set();for(const s of list)for(const c of s.d)if(c&&!/^(W?\d{1,2}|F|C|V|S|ลา)$/.test(c))bad.add(c);if(bad.size)W.push('รหัสกะที่ระบบไม่รู้จัก: '+[...bad].slice(0,8).join(', '));
+  const hrs=new Set();for(const s of list)for(const c of s.d){const h=startOf(c);if(h!=null&&h>23)hrs.add(c)}if(hrs.size)W.push('ชั่วโมงเริ่มกะเกิน 23: '+[...hrs].join(', '));
+  return W}
+function rosterPreview(list,src){
+  if(!list.length){$('impPrev').innerHTML=esc(src)+' · ไม่พบแถวพนักงาน (ต้องมีหัวคอลัมน์ ชื่อ-สกุล และ ตำแหน่ง)';$('impTbl').innerHTML='';return}
+  const W=rosterCheck(list),pos=[...new Set(list.map(s=>s.pos))];
+  $('impPrev').innerHTML='<b>แปลงเป็นรูปแบบมาตรฐานแล้ว: '+list.length+' คน · '+pos.length+' ตำแหน่ง</b> · '+esc(src)+' · เดือน '+esc($('impMon').value||'?')+(W.length?'<br><span style="color:var(--amber)">⚠ '+W.map(esc).join(' · ')+'</span>':'<br><span style="color:var(--mintInk)">✓ ไม่พบปัญหา ตรวจแล้วกด บันทึกตารางกะ</span>');
+  $('impTbl').innerHTML='<thead><tr><th>รหัส</th><th>ชื่อ-สกุล</th><th>ชื่อเล่น</th><th>ตำแหน่ง</th>'+[...Array(7)].map((_,i)=>`<th class="n">${i+1}</th>`).join('')+'</tr></thead><tbody>'+
+    list.slice(0,8).map(s=>`<tr><td>${esc(s.id)}</td><td>${esc(s.name)}</td><td>${esc(s.nick)}</td><td>${esc(s.pos)}</td>${s.d.slice(0,7).map(c=>`<td class="n">${esc(c)}</td>`).join('')}</tr>`).join('')+'</tbody>'+(list.length>8?`<caption class="note" style="caption-side:bottom;text-align:left">… และอีก ${list.length-8} คน</caption>`:'');
+}
+async function downloadTemplate(){try{await loadXlsx()}catch(e){return $('impMsg').textContent=e.message}
+  const m=$('impMon').value||key(new Date()).slice(0,7);const [y,mm]=m.split('-').map(Number);const nd=new Date(y,mm,0).getDate();
+  const head=['ลำดับ','รหัส','ชื่อ-สกุล','ชื่อเล่น','ตำแหน่ง','เบอร์โทร','วันหยุด',...Array.from({length:nd},(_,i)=>i+1)];
+  const ex=[1,'20000001','นายตัวอย่าง ใจดี','ตัวอย่าง','Staff 1 - Picker','','อา',...Array.from({length:nd},(_,i)=>new Date(y,mm-1,i+1).getDay()===0?'F':'5')];
+  const ws=XLSX.utils.aoa_to_sheet([['ตารางกะ ประจำเดือน '+TH_MON[mm-1]+' '+(y+543)],head,ex]);ws['!cols']=[{wch:6},{wch:11},{wch:24},{wch:10},{wch:22},{wch:12},{wch:8},...Array(nd).fill({wch:4})];
+  const lg=XLSX.utils.aoa_to_sheet([['รหัสกะ','ความหมาย'],['ตัวเลข เช่น 5, 14, 21','ชั่วโมงเริ่มงาน (กะละ '+LEN()+' ชม.)'],['W5','ทำงานวันหยุด กะ 05:00'],['F','วันหยุด'],['C','หยุดประเพณี'],['V','พักร้อน'],['S','ลาป่วย'],['ลา','ลากิจ / ลาอื่น ๆ'],[],['ตำแหน่ง','พิมพ์ให้เหมือนกันทุกครั้ง เช่น Staff 1 - Picker, Staff 1 - Loader, Temporary-Picker']]);lg['!cols']=[{wch:24},{wch:60}];
+  const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,TH_MON[mm-1].replace(/\./g,'')+' '+(y+543));XLSX.utils.book_append_sheet(wb,lg,'คำอธิบายรหัส');XLSX.writeFile(wb,'roster_template_'+m+'.xlsx')}
 function rosterInfo(){const b=S.branch;$('rosterInfo').textContent='ตารางกะของ '+brName(b)+' ที่มีในระบบ: '+(Object.keys(S.rosters).filter(k=>k.startsWith(b+'|')).sort().map(k=>k.split('|')[1]+' ('+S.rosters[k].length+' คน'+(S.rosters[k].__db?'':' ตัวอย่างในเว็บ')+')').join(', ')||'ยังไม่มี')}
 let editId=null;
 let editK=null;
@@ -381,9 +414,9 @@ const TH_MON_KEYS=[['ม.ค','มกรา'],['ก.พ','กุมภา'],['�
 function loadXlsx(){if(window.XLSX)return Promise.resolve();return new Promise((ok,no)=>{const sc=document.createElement('script');sc.src='/vendor/xlsx.full.min.js';sc.onload=ok;sc.onerror=()=>no(new Error('โหลดตัวอ่าน Excel ไม่ได้ ตรวจอินเทอร์เน็ต'));document.head.appendChild(sc)})}
 function sheetRows(name){const ws=IMP.wb.Sheets[name];return XLSX.utils.sheet_to_json(ws,{header:1,raw:false,defval:''}).map(r=>r.map(v=>String(v??'').trim()))}
 function guessMonth(name,rows){const txt=name+' '+rows.slice(0,3).flat().join(' ');let mi=-1;TH_MON_KEYS.forEach((ks,i)=>{if(ks.some(k=>txt.includes(k)))mi=i});if(mi<0){const m=/(\d{1,2})[\/-](\d{4})/.exec(name);if(m)mi=+m[1]-1}
+  if(mi<0){const E=['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'];const lt=txt.toLowerCase();E.forEach((k,i)=>{if(new RegExp('\\b'+k).test(lt))mi=i})}
   let y=new Date().getFullYear();const ym=/(25\d\d|20\d\d)/.exec(txt);if(ym){y=+ym[1];if(y>2400)y-=543}return mi<0?null:y+'-'+pad(mi+1)}
-function pickSheet(name){const rows=sheetRows(name);IMP.rows=parseRoster(rows.map(r=>r.join('\t')).join('\n'));const m=guessMonth(name,rows);if(m)$('impMon').value=m;
-  $('impPrev').textContent=IMP.rows.length?'อ่านได้ '+IMP.rows.length+' คน จากชีต "'+name+'" · เดือน '+($('impMon').value||'?')+' · ตรวจเดือนแล้วกด บันทึกตารางกะ':'ชีตนี้ไม่พบแถวพนักงาน (ต้องมีคอลัมน์ ลำดับ, รหัส, ชื่อ-สกุล, ชื่อเล่น, ตำแหน่ง, เบอร์, วันหยุด, วันที่ 1–31)'}
+function pickSheet(name){const rows=sheetRows(name);IMP.rows=parseRoster(rows.map(r=>r.join('\t')).join('\n'));const m=guessMonth(name,rows);if(m)$('impMon').value=m;rosterPreview(IMP.rows,'ชีต "'+name+'"')}
 async function readFile(f){if(!f)return;$('impMsg').textContent='';$('impPrev').textContent='กำลังอ่านไฟล์ '+f.name+'…';
   try{await loadXlsx();const buf=await f.arrayBuffer();IMP.wb=XLSX.read(buf,{type:'array'});const names=IMP.wb.SheetNames;
     // เลือกชีตของเดือนนี้ก่อน ถ้ามี
@@ -392,13 +425,14 @@ async function readFile(f){if(!f)return;$('impMsg').textContent='';$('impPrev').
   catch(e){$('impPrev').textContent='อ่านไฟล์ไม่ได้: '+e.message}}
 $('impFile').addEventListener('change',e=>readFile(e.target.files[0]));
 $('impSheet').addEventListener('change',e=>pickSheet(e.target.value));
-$('impTxt').addEventListener('input',()=>{IMP.rows=null;const n=parseRoster($('impTxt').value).length;$('impPrev').textContent=n?'อ่านได้ '+n+' คน จากข้อความที่วาง':''});
+$('impTxt').addEventListener('input',()=>{IMP.rows=null;const t=$('impTxt').value.trim();if(!t){$('impPrev').textContent='';$('impTbl').innerHTML='';return}rosterPreview(parseRoster(t),'ข้อความที่วาง')});
+$('impTpl').onclick=downloadTemplate;
 const drop=$('drop');['dragenter','dragover'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.style.borderColor='#2f9e64'}));['dragleave','drop'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.style.borderColor=''}));
 drop.addEventListener('drop',e=>readFile(e.dataTransfer.files[0]));
 $('impBtn').onclick=async()=>{const m=$('impMon').value,b=$('impBr').value||S.branch;const list=IMP.rows&&IMP.rows.length?IMP.rows:parseRoster($('impTxt').value);
   if(!m){$('impMsg').textContent='เลือกเดือนก่อน';return}if(!list.length){$('impMsg').textContent='ยังไม่มีข้อมูล ลากไฟล์มาวางก่อน';return}
   $('impBtn').disabled=true;
-  try{await call({op:'set',path:P.roster(b,m),data:{month:m,branch:b,staff:list,at:Date.now()}});const a=list.slice();a.__db=1;S.rosters[b+'|'+m]=a;$('impMsg').textContent='✓ บันทึกตารางกะ '+m+' ของ '+brName(b)+' แล้ว '+list.length+' คน';$('impTxt').value='';IMP.rows=null;$('impPrev').textContent=''}
+  try{await call({op:'set',path:P.roster(b,m),data:{month:m,branch:b,staff:list,at:Date.now()}});const a=list.slice();a.__db=1;S.rosters[b+'|'+m]=a;$('impMsg').textContent='✓ บันทึกตารางกะ '+m+' ของ '+brName(b)+' แล้ว '+list.length+' คน';$('impTxt').value='';IMP.rows=null;$('impPrev').textContent='';$('impTbl').innerHTML=''}
   catch(e){$('impMsg').textContent='บันทึกไม่สำเร็จ: '+e.message}
   $('impBtn').disabled=false;rosterInfo();renderLive()};
 $('brSel').addEventListener('change',()=>setBranch($('brSel').value));
