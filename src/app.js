@@ -150,8 +150,8 @@ function renderKiosk(){
   $('doorGrp').textContent=(gg?gg.name:'')+' · คนเข้างาน / แผน';
   // หน้าประตู: แยกตามชื่อตำแหน่งจริงในตารางกะ ไม่รวมหัวหน้า (Supervisor, Fulfillment Manager / FFM, Section Manager / SM)
   const EXC=/supervisor|fulfil+ment\s*manager|section\s*manager|^ffm\b|^sm[_\s-]/i;
-  const PM=new Map();for(const o of D){const raw=String(o.s.pos||o.pos||'-').replace(/\s+/g,' ').trim();if(EXC.test(raw))continue;const g=/loader/i.test(raw)?'Loader':/picker/i.test(raw)?'Picker':/planner|admin/i.test(raw)?'Planner':raw;const kk=g.toLowerCase().replace(/[\s-]/g,'');const x=PM.get(kk)||{n:g,a:0,p:0};if(o.in&&!o.out)x.a++;if(o.plan)x.p++;PM.set(kk,x)}
-  const ORD=['Picker','Loader','Planner'],oi=n=>{const i=ORD.indexOf(n);return i<0?9:i};const PR=[...PM.values()].sort((a,b)=>oi(a.n)-oi(b.n)||b.p-a.p||a.n.localeCompare(b.n)),TA=PR.reduce((t,x)=>t+x.a,0),TP=PR.reduce((t,x)=>t+x.p,0);
+  const PM=new Map();for(const o of D){const raw=String(o.s.pos||'').replace(/\s+/g,' ').trim();if(raw&&EXC.test(raw))continue;const g=!raw||raw==='-'?'อื่น ๆ':/loader/i.test(raw)?'Loader':/picker/i.test(raw)?'Picker':/planner|admin/i.test(raw)?'Planner':raw;const kk=g.toLowerCase().replace(/[\s-]/g,'');const x=PM.get(kk)||{n:g,a:0,p:0};if(o.in&&!o.out)x.a++;if(o.plan)x.p++;PM.set(kk,x)}
+  const ORD=['Picker','Loader','Planner'],oi=n=>{const i=ORD.indexOf(n);return i<0?(n==='อื่น ๆ'?99:9):i};const PR=[...PM.values()].sort((a,b)=>oi(a.n)-oi(b.n)||b.p-a.p||a.n.localeCompare(b.n)),TA=PR.reduce((t,x)=>t+x.a,0),TP=PR.reduce((t,x)=>t+x.p,0);
   $('doorPos').classList.toggle('many',PR.length>7);
   $('doorPos').innerHTML=PR.map(x=>`<div><span>${esc(x.n)}</span><b class="${x.a<x.p?'lo':'ok'}">${x.a}/${x.p}</b></div>`).join('')+`<div class="tot"><span>Total</span><b class="${TA<TP?'lo':'ok'}">${TA}/${TP}</b></div>`;
   const q=$('q').value.trim().toLowerCase();
