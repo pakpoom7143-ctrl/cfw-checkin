@@ -356,8 +356,10 @@ function rosterPreview(list,src){
   $('impTbl').innerHTML='<thead><tr><th>รหัส</th><th>ชื่อ-สกุล</th><th>ชื่อเล่น</th><th>ตำแหน่ง</th>'+[...Array(7)].map((_,i)=>`<th class="n">${i+1}</th>`).join('')+'</tr></thead><tbody>'+
     list.slice(0,8).map(s=>`<tr><td>${esc(s.id)}</td><td>${esc(s.name)}</td><td>${esc(s.nick)}</td><td>${esc(s.pos)}</td>${s.d.slice(0,7).map(c=>`<td class="n">${esc(c)}</td>`).join('')}</tr>`).join('')+'</tbody>'+(list.length>8?`<caption class="note" style="caption-side:bottom;text-align:left">… และอีก ${list.length-8} คน</caption>`:'');
 }
-async function downloadTemplate(){try{await loadXlsx()}catch(e){return $('impMsg').textContent=e.message}
-  const m=$('impMon').value||key(new Date()).slice(0,7);const [y,mm]=m.split('-').map(Number);const nd=new Date(y,mm,0).getDate();
+async function getTemplate(m){const u='/templates/roster_'+m+'.xlsx';try{const r=await fetch(u);if(!r.ok)return false;const bl=await r.blob();if(bl.size<2000)return false;const a=document.createElement('a');a.href=URL.createObjectURL(bl);a.download='roster_template_'+m+'.xlsx';document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},2000);return true}catch(e){return false}}
+async function downloadTemplate(want){const m0=(typeof want==='string'&&want)||$('impMon').value||key(new Date()).slice(0,7);if(await getTemplate(m0))return;
+  try{await loadXlsx()}catch(e){return $('impMsg').textContent=e.message}
+  const m=m0;const [y,mm]=m.split('-').map(Number);const nd=new Date(y,mm,0).getDate();
   const head=['ลำดับ','รหัส','ชื่อ-สกุล','ชื่อเล่น','ตำแหน่ง','เบอร์โทร','วันหยุด',...Array.from({length:nd},(_,i)=>i+1)];
   const ex=[1,'20000001','นายตัวอย่าง ใจดี','ตัวอย่าง','Staff 1 - Picker','','อา',...Array.from({length:nd},(_,i)=>new Date(y,mm-1,i+1).getDay()===0?'F':'5')];
   const ws=XLSX.utils.aoa_to_sheet([['ตารางกะ ประจำเดือน '+TH_MON[mm-1]+' '+(y+543)],head,ex]);ws['!cols']=[{wch:6},{wch:11},{wch:24},{wch:10},{wch:22},{wch:12},{wch:8},...Array(nd).fill({wch:4})];
@@ -427,7 +429,7 @@ async function readFile(f){if(!f)return;$('impMsg').textContent='';$('impPrev').
 $('impFile').addEventListener('change',e=>readFile(e.target.files[0]));
 $('impSheet').addEventListener('change',e=>pickSheet(e.target.value));
 $('impTxt').addEventListener('input',()=>{IMP.rows=null;const t=$('impTxt').value.trim();if(!t){$('impPrev').textContent='';$('impTbl').innerHTML='';return}rosterPreview(parseRoster(t),'ข้อความที่วาง')});
-$('impTpl').onclick=downloadTemplate;
+$('impTpl').onclick=()=>downloadTemplate();
 const drop=$('drop');['dragenter','dragover'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.style.borderColor='#2f9e64'}));['dragleave','drop'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.style.borderColor=''}));
 drop.addEventListener('drop',e=>readFile(e.dataTransfer.files[0]));
 $('impBtn').onclick=async()=>{const m=$('impMon').value,b=$('impBr').value||S.branch;const list=IMP.rows&&IMP.rows.length?IMP.rows:parseRoster($('impTxt').value);
@@ -723,7 +725,7 @@ $('eXlsx').onclick=async()=>{try{await loadXlsx()}catch(e){return $('eMsg').text
     ...list.map((s,i)=>[i+1,s.id,s.name,s.nick,s.pos,'','',...s.d.slice(0,nd).map(c=>/^\d+$/.test(c)?+c:c)])]);
   ws['!cols']=[{wch:6},{wch:11},{wch:26},{wch:10},{wch:24},{wch:12},{wch:8},...Array(nd).fill({wch:4.5})];
   const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,(TH_MON[mm-1].replace(/\./g,'')+' '+(y+543)));XLSX.writeFile(wb,'roster_'+E.b+'_'+E.m+'.xlsx')};
-$('eLoad').onclick=()=>eOpen();$('eBr').onchange=()=>eOpen();$('eMon').onchange=()=>eOpen();$('eInfo').onchange=()=>eRender();
+$('eTpl').onclick=()=>downloadTemplate($('eMon').value);$('eLoad').onclick=()=>eOpen();$('eBr').onchange=()=>eOpen();$('eMon').onchange=()=>eOpen();$('eInfo').onchange=()=>eRender();
 window.addEventListener('beforeunload',e=>{if(E.dirty){e.preventDefault();e.returnValue=''}});
 $('gateF').addEventListener('submit',e=>{e.preventDefault();login($('gateC').value.trim())});
 $('day').value=S.day;$('mon').value=S.day.slice(0,7);$('impMon').value=S.day.slice(0,7);$('mDay').value=S.day;
