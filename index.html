@@ -848,7 +848,7 @@ drop.addEventListener('drop',e=>readFile(e.dataTransfer.files[0]));
 $('impBtn').onclick=async()=>{const m=$('impMon').value,b=$('impBr').value||S.branch;const list=IMP.rows&&IMP.rows.length?IMP.rows:parseRoster($('impTxt').value);
   if(!m){$('impMsg').textContent='เลือกเดือนก่อน';return}if(!list.length){$('impMsg').textContent='ยังไม่มีข้อมูล ลากไฟล์มาวางก่อน';return}
   $('impBtn').disabled=true;
-  try{await call({op:'set',path:P.roster(b,m),data:{month:m,branch:b,staff:list,at:Date.now()}});const a=list.slice();a.__db=1;S.rosters[b+'|'+m]=a;$('impMsg').textContent='✓ บันทึกตารางกะ '+m+' ของ '+brName(b)+' แล้ว '+list.length+' คน';$('impTxt').value='';IMP.rows=null;$('impPrev').textContent='';$('impTbl').innerHTML=''}
+  try{await call({op:'set',path:P.roster(b,m),data:{month:m,branch:b,staff:list,at:Date.now()}});const a=list.slice();a.__db=1;S.rosters[b+'|'+m]=a;E.all=null;$('impMsg').textContent='✓ บันทึกตารางกะ '+m+' ของ '+brName(b)+' แล้ว '+list.length+' คน';$('impTxt').value='';IMP.rows=null;$('impPrev').textContent='';$('impTbl').innerHTML=''}
   catch(e){$('impMsg').textContent='บันทึกไม่สำเร็จ: '+e.message}
   $('impBtn').disabled=false;rosterInfo();renderLive()};
 $('brSel').addEventListener('change',()=>setBranch($('brSel').value));
@@ -1075,16 +1075,29 @@ function initShift(){
 function eSelCode(c){E.code=c;for(const x of $('ePal').querySelectorAll('.ec'))x.setAttribute('aria-pressed',x.dataset.c===c);$('eNow').innerHTML=c?'กำลังใส่รหัส <b class="ecell '+cKind(c)+'">'+esc(c)+'</b> · คลิกหรือลากบนช่องวันที่':'กำลังใช้ <b>ยางลบ</b> · คลิกหรือลากเพื่อล้างช่อง'}
 async function eFetch(b,m){try{const j=await call({op:'get',path:P.roster(b,m)});if(j.exists&&Array.isArray(j.data.staff))return {list:normStaff(j.data.staff),db:1}}catch(e){if(/403|สิทธิ์/.test(e.message))throw e}
   const loc=S.rosters[b+'|'+m];return loc&&loc.length?{list:loc.map(s=>({...s,d:s.d.slice()})),db:0}:null}
+async function eAll(b){if(E.allB===b&&E.all)return E.all;const M=new Map();
+  for(const kk of Object.keys(S.rosters))if(kk.startsWith(b+'|')&&S.rosters[kk].length)M.set(kk.split('|')[1],S.rosters[kk]);
+  try{const j=await call({op:'list',kind:'roster',branch:b});for(const d of j.docs||[]){const m=d.path.split('/').pop();if(d.data&&Array.isArray(d.data.staff)&&d.data.staff.length)M.set(m,normStaff(d.data.staff))}}catch(e){}
+  try{await loadPeople(b)}catch(e){}
+  E.allB=b;E.all=[...M.entries()].sort((x,y)=>x[0].localeCompare(y[0]));return E.all}
 async function eOpen(force){
   const b=$('eBr').value||S.branch,m=$('eMon').value;if(!m)return;
   if(!force&&E.dirty&&(E.b!==b||E.m!==m)&&!confirm('ตารางกะ '+E.m+' ยังไม่ได้บันทึก ต้องการเปิดเดือนอื่นโดยไม่บันทึกหรือไม่?')){$('eBr').value=E.b;$('eMon').value=E.m;return}
   E.b=b;E.m=m;$('eMsg').textContent='กำลังโหลด…';let r=null;try{r=await eFetch(b,m)}catch(e){$('eMsg').textContent=e.message;return}
-  E.rows=r?r.list.map(s=>({id:s.id.startsWith('X-')?'':s.id,name:s.name,nick:s.nick,pos:s.pos,d:Array.from({length:31},(_,i)=>s.d[i]||'')})):[];
-  E.src=r?(r.db?'✓ ตารางที่บันทึกในระบบ':'ตารางตัวอย่างในเว็บ (ยังไม่เคยบันทึก)'):'ยังไม่มีตารางกะเดือนนี้';
-  $('eMsg').textContent=r?'':'ยังไม่มีตารางกะเดือนนี้ · กด "คัดลอกจากเดือนก่อน" หรือ "+ เพิ่มพนักงาน" เพื่อเริ่ม';
-  eSetDirty(false);eFillAdd();eRender()}
-function eFillAdd(){const have=new Set(E.rows.map(r=>r.id).filter(Boolean));const opts=staffOf(E.b).filter(s=>s.id&&!have.has(s.id)&&!String(s.id).startsWith('X-')).sort((a,b)=>String(a.nick).localeCompare(String(b.nick),'th'));
-  $('eAddSel').innerHTML='<option value="">พนักงานใหม่ (กรอกเอง)</option>'+opts.map(s=>`<option value="${esc(s.id)}">${esc(s.nick)} · ${esc(s.id)}${s.pos?' · '+esc(s.pos):''}</option>`).join('')}
+  const all=await eAll(b);
+  const mk=s=>({id:String(s.id).startsWith('X-')?'':s.id,name:s.name,nick:s.nick,pos:s.pos,d:Array.from({length:31},(_,i)=>(s.d||[])[i]||'')});
+  if(r){E.rows=r.list.map(mk);E.src=r.db?'✓ ตารางที่บันทึกในระบบ':'ตารางตัวอย่างในเว็บ (ยังไม่เคยบันทึก)';$('eMsg').textContent='';eSetDirty(false)}
+  else{const base=[...all].reverse().find(([mm])=>mm<m)||all[all.length-1];
+    if(base){E.rows=base[1].map(s=>({...mk(s),d:Array(31).fill('')}));E.src='เริ่มจากรายชื่อเดือน '+base[0];
+      $('eMsg').textContent='เดือนนี้ยังไม่มีตารางกะ · ดึงรายชื่อและตำแหน่ง '+E.rows.length+' คน จากเดือน '+base[0]+' มาให้แล้ว ใส่กะแล้วกด บันทึก (กด "คัดลอกจากเดือนก่อน" ถ้าต้องการกะเดิมด้วย)';E.src='เริ่มจากรายชื่อเดือน '+base[0]+' · ยังไม่ได้บันทึก';eSetDirty(false)}
+    else{E.rows=[];E.src='ยังไม่มีตารางกะเดือนนี้';$('eMsg').textContent='สาขานี้ยังไม่มีตารางกะในระบบ · กด "+ เพิ่มพนักงาน" หรืออัปโหลดไฟล์ Excel ที่หน้า Back-office';eSetDirty(false)}}
+  eFillAdd();eRender()}
+function eFillAdd(){const have=new Set(E.rows.map(r=>r.id).filter(Boolean));const P_=new Map();
+  for(const [id,p] of Object.entries(S.people[E.b]||{}))P_.set(id,{id,name:p.name||'',nick:p.nick||id,pos:p.pos||''});
+  for(const [,list] of (E.allB===E.b&&E.all)||[])for(const s of list)if(s.id&&!String(s.id).startsWith('X-'))P_.set(s.id,s);
+  for(const s of staffOf(E.b))if(s.id&&!String(s.id).startsWith('X-')&&!P_.has(s.id))P_.set(s.id,s);
+  const opts=[...P_.values()].filter(s=>!have.has(s.id)).sort((a,b)=>String(a.nick).localeCompare(String(b.nick),'th'));E.pool=P_;
+  $('eAddSel').innerHTML='<option value="">พนักงานใหม่ (กรอกเอง)</option>'+(opts.length?'<optgroup label="คนที่เคยอยู่ในตาราง/ลงทะเบียน ('+opts.length+')">'+opts.map(s=>`<option value="${esc(s.id)}">${esc(s.nick)} · ${esc(s.id)}${s.pos?' · '+esc(s.pos):''}</option>`).join('')+'</optgroup>':'')}
 function eRender(){
   const nd=eDays(),R=E.rows,showInfo=$('eInfo').checked;$('eGrid').classList.toggle('noinfo',!showInfo);
   const posList=[...new Set([...POS(),...staffOf(E.b).map(s=>s.pos),...R.map(r=>r.pos)].filter(p=>p&&p!=='อื่น ๆ'))].sort();
@@ -1113,7 +1126,7 @@ $('eGrid').addEventListener('click',e=>{const tr=e.target.closest('tr[data-r]');
   else if(e.target.closest('.eFill')){const nd=eDays(),r=E.rows[ri];for(let i=0;i<nd;i++)if(!r.d[i])r.d[i]=E.code;eSetDirty(true);eRender()}});
 $('eGrid').addEventListener('click',e=>{const th=e.target.closest('th.dd');if(!th)return;const di=+th.dataset.col;if(!E.rows.length)return;
   if(!confirm('ใส่รหัส "'+(E.code||'ว่าง')+'" ให้ทุกคน ในวันที่ '+(di+1)+' ?'))return;for(const r of E.rows)r.d[di]=E.code;eSetDirty(true);eRender()});
-$('eAdd').onclick=()=>{const id=$('eAddSel').value,s=id?staffById(E.b,id):null;E.rows.push({id:s?s.id:'',name:s?s.name:'',nick:s?s.nick:'',pos:s?s.pos:'',d:Array(31).fill('')});eSetDirty(true);eFillAdd();eRender();
+$('eAdd').onclick=()=>{const id=$('eAddSel').value,s=id?((E.pool&&E.pool.get(id))||staffById(E.b,id)):null;E.rows.push({id:s?s.id:'',name:s?s.name:'',nick:s?s.nick:'',pos:s?s.pos:'',d:Array(31).fill('')});eSetDirty(true);eFillAdd();eRender();
   const w=$('eWrap');w.scrollTop=w.scrollHeight;const tr=$('eGrid').querySelector('tbody tr:last-child');if(tr){tr.scrollIntoView({block:'nearest'});const i=tr.querySelector(s?'.ecell':'[data-f=nick]');if(!s&&i)i.focus()}};
 $('eCopy').onclick=async()=>{const pm=prevMon(E.m);let r=null;try{r=await eFetch(E.b,pm)}catch(e){return $('eMsg').textContent=e.message}
   if(!r||!r.list.length)return $('eMsg').textContent='ไม่พบตารางกะเดือน '+pm+' ของสาขานี้';
@@ -1131,7 +1144,7 @@ $('eSave').onclick=async()=>{const list=eClean();if(!list.length)return $('eMsg'
   if(W.length&&!confirm('พบสิ่งที่ควรตรวจ:\n'+W.join('\n')+'\n\nบันทึกต่อหรือไม่?'))return;
   $('eMsg').textContent='กำลังบันทึก…';
   try{await call({op:'set',path:P.roster(E.b,E.m),data:{month:E.m,branch:E.b,staff:norm,at:Date.now(),by:S.role}});const a=norm.slice();a.__db=1;S.rosters[E.b+'|'+E.m]=a;
-    E.src='✓ ตารางที่บันทึกในระบบ';eSetDirty(false);$('eMsg').textContent='✓ บันทึกตารางกะ '+E.m+' ของ '+brName(E.b)+' แล้ว '+norm.length+' คน';rosterInfo();renderLive()}catch(e){$('eMsg').textContent='บันทึกไม่สำเร็จ: '+e.message}};
+    E.src='✓ ตารางที่บันทึกในระบบ';E.all=null;eSetDirty(false);$('eMsg').textContent='✓ บันทึกตารางกะ '+E.m+' ของ '+brName(E.b)+' แล้ว '+norm.length+' คน';rosterInfo();renderLive()}catch(e){$('eMsg').textContent='บันทึกไม่สำเร็จ: '+e.message}};
 $('eXlsx').onclick=async()=>{try{await loadXlsx()}catch(e){return $('eMsg').textContent=e.message}
   const [y,mm]=E.m.split('-').map(Number),nd=eDays(),list=eClean();
   const ws=XLSX.utils.aoa_to_sheet([['ตารางกะ ประจำเดือน '+TH_MON[mm-1]+' '+(y+543)+' · '+brName(E.b)],['ลำดับ','รหัส','ชื่อ-สกุล','ชื่อเล่น','ตำแหน่ง','เบอร์โทร','วันหยุด',...Array.from({length:nd},(_,i)=>i+1)],['','','','','','','',...Array.from({length:nd},(_,i)=>WD_TH[eWd(i+1)])],
