@@ -205,9 +205,10 @@ function renderOffice(){
   ].map(([c,n,l])=>`<div class="kpi ${c}"><div class="num">${n}</div><p>${l}</p></div>`).join('');
   renderHourGrid(list,now);renderPosType(b,list);renderTodo(b,k,list,now);
   $('shifts').style.gridTemplateColumns='repeat('+Math.min(3,GROUPS().length)+',minmax(0,1fr))';
+  const PSall=PSHOW(list);
   $('shifts').innerHTML=GROUPS().map(g=>{
     const L=list.filter(o=>o.g===g.id);
-    const rowsH=POS().map(p=>[p,L.filter(o=>o.plan&&o.pos===p).length,L.filter(o=>o.in&&o.pos===p).length]).filter(r=>r[1]||r[2]||r[0]!=='อื่น ๆ');
+    const rowsH=PSall.map(p=>[p,L.filter(o=>o.plan&&o.pos===p).length,L.filter(o=>o.in&&o.pos===p).length]);
     const tp=rowsH.reduce((a,r)=>a+r[1],0),ts=rowsH.reduce((a,r)=>a+r[2],0);
     const hs=[...new Set(L.filter(o=>o.plan).map(o=>o.h))].sort((a,b)=>a-b).map(h=>pad(h)+':00').join(', ');
     return `<div class="shift"><h3>${esc(g.name)}</h3><div class="t">${hs?'เริ่ม '+hs:'เริ่ม '+pad(g.from)+':00–'+pad(g.to)+':00'}</div><div class="prog"><i style="width:${tp?Math.min(100,ts/tp*100):0}%"></i></div>
