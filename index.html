@@ -1096,6 +1096,7 @@ function initShift(){
   if(!$('eBr').value||S.role!=='admin')$('eBr').value=S.branch;
   if(!$('eMon').value){const n=new Date();n.setDate(1);n.setMonth(n.getMonth()+1);$('eMon').value=n.getFullYear()+'-'+pad(n.getMonth()+1)}
   if(!$('ePal').innerHTML){$('eInfo').checked=innerWidth>700;$('ePal').innerHTML=E_CODES.map(c=>`<button type="button" data-c="${esc(c)}" class="ec ${cKind(c)}">${esc(c)}</button>`).join('')+`<button type="button" data-c="" class="ec er" title="ยางลบ">ลบ</button><input id="eCust" placeholder="อื่น ๆ เช่น 9, W7" maxlength="4" size="8">`;eSelCode(E.code)}
+  tplLabels();
   if(!E.mode)eMode('view');
   if(E.b!==$('eBr').value||E.m!==$('eMon').value)eOpen();
 }
@@ -1204,8 +1205,12 @@ function renderView(){if(E.mode!=='view')return;const nd=eDays(),[y,mm]=E.m.spli
   h+='<div class="rvLeg"><span style="background:#fad4d8">F วันหยุด</span><span style="background:#ffe000">W ทำงานวันหยุด</span><span style="background:#d5f0dc">C ประเพณี</span><span style="background:#d6e8f8">V พักร้อน</span><span style="background:#e9ddf7">S ลาป่วย / ลา ลากิจ</span><span>ตัวเลข = ชั่วโมงเริ่มกะ (ตัวสีน้ำเงิน = กะดึก)</span><span style="background:#ffe000">หัวสีเหลือง = เสาร์-อาทิตย์</span></div>';
   $('eView').innerHTML=h}
 $('eTabV').onclick=()=>eMode('view');$('eTabE').onclick=()=>eMode('edit');$('ePrint').onclick=()=>{eMode('view');setTimeout(()=>print(),100)};
+function nextMon(){const n=new Date();n.setDate(1);n.setMonth(n.getMonth()+1);return n.getFullYear()+'-'+pad(n.getMonth()+1)}
+const monLabel=m=>{if(!/^\d{4}-\d{2}$/.test(m||''))return '';const [y,mm]=m.split('-').map(Number);return TH_MON[mm-1]+' '+(y+543)};
+function tplLabels(){const a=$('impMon').value,b=$('eMon').value,nm=nextMon();$('impTpl').textContent='ดาวน์โหลด Template '+(a===nm?'เดือนหน้า ':'')+monLabel(a);$('eTpl').textContent='ดาวน์โหลด Template '+(b===nm?'เดือนหน้า ':'')+monLabel(b)}
+$('impMon').addEventListener('change',tplLabels);$('eMon').addEventListener('change',tplLabels);
 $('gateF').addEventListener('submit',e=>{e.preventDefault();login($('gateC').value.trim())});
-$('day').value=S.day;$('mon').value=S.day.slice(0,7);$('impMon').value=S.day.slice(0,7);$('mDay').value=S.day;
+$('day').value=S.day;$('mon').value=S.day.slice(0,7);$('impMon').value=nextMon();$('mDay').value=S.day;setTimeout(tplLabels,0);
 renderRecent();const SCAN=scanMode();if(!SCAN)login(API.code);
 setInterval(()=>{if(SCAN||!S.role)return;renderKiosk();if(!document.querySelector('dialog[open]'))renderOffice()},20000);
 setInterval(()=>{if(S.role&&S.branch&&!document.hidden)loadPeople(S.branch)},60000);
