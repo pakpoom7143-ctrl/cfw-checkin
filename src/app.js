@@ -151,7 +151,8 @@ function renderKiosk(){
   let list=dayList(S.branch,k,now.getTime()).filter(o=>o.plan&&o.g===g);
   if(q)list=staffOf(S.branch).filter(s=>s.nick.toLowerCase().includes(q)||s.id.toLowerCase().includes(q)||s.name.toLowerCase().includes(q)).map(s=>statusOf(S.branch,s,k,now.getTime()));
   list.sort((a,b)=>(a.h??99)-(b.h??99)||a.s.nick.localeCompare(b.s.nick,'th'));
-  $('tiles').innerHTML=list.map(o=>`<button class="tile ${o.out?'out':o.in?'in':''}" data-id="${esc(o.s.id)}"><b>${esc(o.s.nick)}</b><i>${o.h!=null?pad(o.h)+':00':esc(o.code||'-')} · ${esc(o.pos)}${o.in?' · เข้า '+hm(o.in):''}</i></button>`).join('');
+  const fit=t=>{const n=String(t).length;return n>22?'fs3':n>14?'fs2':''};
+  $('tiles').innerHTML=list.map(o=>`<button class="tile ${o.out?'out':o.in?'in':''}" data-id="${esc(o.s.id)}" title="${esc(o.s.name+' · '+o.s.pos)}"><b class="${fit(o.s.nick)}">${esc(o.s.nick)}</b><i class="${fit(o.s.pos)}">${esc(o.s.pos||o.pos)}</i><i>${o.h!=null?pad(o.h)+':00':esc(o.code||'-')}${o.in?' · เข้า '+hm(o.in):''}</i></button>`).join('');
   $('tileHint').textContent=q?'ผลค้นหาจากพนักงานทั้งหมดของสาขา':(list.length?'กะของ'+thDate(k)+' · '+list.length+' คน (สีน้ำเงิน = เช็คอินแล้ว)':'ไม่มีพนักงานในกะนี้ หรือยังไม่มีตารางกะของเดือนนี้');
   geoNote();
 }
@@ -305,7 +306,21 @@ async function saveBranches(){
 }
 
 /* ---------- import / misc ---------- */
-function parseRoster(txt){const out=[];for(const line of txt.split(/\r?\n/)){const c=line.split('\t');if(c.length<9)continue;const name=(c[2]||'').trim().replace(/\s+/g,' '),pos=(c[4]||'').trim().replace(/\s+/g,' ');if(!name||!pos||name==='ชื่อ-สกุล')continue;const nick=(c[3]||'').trim();const id=(c[1]||'').trim()||'X-'+nick;out.push({id,name,nick,pos,d:c.slice(7,38).map(x=>(x||'').trim())})}return out}
+function parseRoster(txt){
+  // อ่านหัวตาราง (รหัส / ชื่อ-สกุล / ชื่อเล่น / ตำแหน่ง / วันที่ 1) ถ้าหาไม่เจอ ใช้ลำดับคอลัมน์มาตรฐาน
+  const L=txt.split(/\r?\n/).map(l=>l.split('\t').map(x=>(x||'').trim().replace(/\s+/g,' ')));
+  let col={id:1,name:2,nick:3,pos:4,d:7},hi=-1;
+  for(let r=0;r<Math.min(L.length,15);r++){const c=L[r];const f=t=>c.findIndex(t);
+    const nm=f(x=>x==='ชื่อ-สกุล'||x==='ชื่อ - สกุล'||x==='ชื่อ-นามสกุล'||x==='ชื่อ'),ps=f(x=>x.startsWith('ตำแหน่ง'));
+    if(nm<0||ps<0)continue;hi=r;col={id:f(x=>x.startsWith('รหัส')),name:nm,nick:f(x=>x.startsWith('ชื่อเล่น')),pos:ps,d:-1};
+    for(const rr of [c,L[r+1]||[],L[r+2]||[]]){const k=rr.findIndex((x,ix)=>ix>ps&&x==='1');if(k>=0){col.d=k;break}}
+    if(col.d<0)col.d=Math.max(nm,ps,col.nick,col.id)+3;break}
+  const short=n=>n.replace(/^(นางสาว|นาง|นาย|น\.ส\.|Mr\.?|Ms\.?|Mrs\.?)\s*/i,'').split(' ')[0];
+  const out=[];
+  L.forEach((c,r)=>{if(r<=hi||c.length<col.d+1)return;const name=c[col.name]||'',pos=c[col.pos]||'';if(!name||!pos||/^ชื่อ/.test(name))return;
+    const nick=(col.nick>=0?c[col.nick]:'')||short(name);const id=(col.id>=0?c[col.id]:'')||'X-'+nick;
+    out.push({id,name,nick,pos,d:c.slice(col.d,col.d+31)})});
+  return out}
 function rosterInfo(){const b=S.branch;$('rosterInfo').textContent='ตารางกะของ '+brName(b)+' ที่มีในระบบ: '+(Object.keys(S.rosters).filter(k=>k.startsWith(b+'|')).sort().map(k=>k.split('|')[1]+' ('+S.rosters[k].length+' คน'+(S.rosters[k].__db?'':' ตัวอย่างในเว็บ')+')').join(', ')||'ยังไม่มี')}
 let editId=null;
 let editK=null;
