@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;700&family=Kanit:wght@500;600&display=swap" rel="stylesheet">
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#fff,#131518);--ink:light-dark(#0c0c0c,#f2f2f2);--mute:light-dark(#5d5d5d,#a3a3a3);--line:light-dark(#e2e2e2,#2a2a2a);--soft:light-dark(#f3f4f2,#1d2024);--mint:light-dark(#dcf3e5,#123d27);--mintInk:light-dark(#14713f,#9be3b8);--y:#ffc61a;--blue:light-dark(#1659b8,#6ea8ff);--char:#1d2125;--org:#f0640f;--orgBg:light-dark(#ffe7d6,#3d2210);--red:light-dark(#c62828,#ff7a7a);--redBg:light-dark(#fde7e7,#3a1616);--amber:light-dark(#b44400,#ffb27a);--amberBg:light-dark(#ffe7d6,#3d2210)}
+:root{color-scheme:light dark;--bg:light-dark(#fff,#131518);--ink:light-dark(#0c0c0c,#f2f2f2);--mute:light-dark(#5d5d5d,#a3a3a3);--line:light-dark(#e2e2e2,#2a2a2a);--soft:light-dark(#f3f4f2,#1d2024);--mint:light-dark(#dcf3e5,#123d27);--mintInk:light-dark(#14713f,#9be3b8);--y:#ffc61a;--blue:light-dark(#0068b3,#6ea8ff);--char:#1d2125;--org:#f0640f;--orgBg:light-dark(#ffe7d6,#3d2210);--red:light-dark(#c62828,#ff7a7a);--redBg:light-dark(#fde7e7,#3a1616);--amber:light-dark(#b44400,#ffb27a);--amberBg:light-dark(#ffe7d6,#3d2210)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans Thai",system-ui,sans-serif;overflow-x:clip}
@@ -133,6 +133,30 @@ dialog::backdrop{background:#0008}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 #gate[hidden]{display:none!important}
+/* ---- สีบริษัท (จาก PowerPoint template): แดง #D50D2A, น้ำเงิน #0068B3, กรม #001840, เหลือง #FFE000 ---- */
+:root{--brand:#d50d2a;--bblue:#0068b3;--navy:#001840;--hi:#ffe000}
+body{background:repeating-radial-gradient(circle at 0 100%,#0000 0 26px,light-dark(#0000000b,#ffffff09) 26px 28px) 0 100%/440px 440px no-repeat fixed,var(--bg)}
+header{background:var(--brand);border-bottom:6px solid var(--bblue)}
+header small{color:#fff;opacity:.9}
+nav a,nav button{color:#fff;border-color:#ffffff70}
+nav select{background:#b00b23;border-color:#ffffff70}
+nav a[aria-current=page]{background:#fff;color:var(--brand);border-color:#fff;font-weight:600}
+.pri{background:var(--bblue);color:#fff}
+.kL{background:repeating-radial-gradient(circle at 100% 100%,#0000 0 22px,#ffffff16 22px 25px) 100% 100%/55% 60% no-repeat,var(--brand)}
+.scanT{color:#fff}
+.qtimer{color:#ffe1e5}.qtimer i{background:#ffffff45}.qtimer s{background:var(--hi)}
+.doorPos div{border-bottom-color:#ffffff45}.doorPos .lo{color:var(--hi)}.doorPos .ok{color:#fff}
+.kL .hint{opacity:.9}
+#q{border-color:var(--bblue)}
+.shiftBtns button[aria-pressed=true]{background:var(--bblue);color:#fff;border-color:var(--bblue)}
+#pick .big{background:var(--bblue);color:#fff}
+#pick .big.out{background:var(--brand);color:#fff}
+.sHead{background:var(--brand);border-bottom-color:var(--bblue)}
+.seg button[aria-pressed=true]{background:var(--bblue);border-color:var(--bblue)}
+.sGo.out{background:var(--brand);color:#fff}
+.kpi.hl{background:var(--brand);color:#fff}
+.kpi.warn .num{color:var(--brand)}
+
 </style><script src="/vendor/qrcode.js"></script><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script></head>
 <body>
 <header>
