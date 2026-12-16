@@ -228,8 +228,6 @@ main>.bar .note{color:#ffe1e5}
     <button id="toToday">วันนี้</button>
     <label>ตำแหน่ง<select id="fPos"></select></label>
     <label>ประเภท<select id="fType"><option value="">ทุกประเภท</option><option>ประจำ</option><option>สัญญา</option><option>รายวัน</option></select></label>
-    <button id="copyCsv">คัดลอก CSV ของวันนี้</button>
-    <span class="note" id="copied"></span>
   </div>
   <div class="kpis" id="kpis"></div>
   <div class="dg">
@@ -701,7 +699,6 @@ $('todo').addEventListener('change',e=>{const t=e.target,id=t.dataset.abs;if(!id
 $('fPos').addEventListener('change',renderOffice);$('fType').addEventListener('change',renderOffice);
 $('audit').addEventListener('change',e=>{const t=e.target,id=t.dataset.abs||t.dataset.absn;if(!id)return;const r=rows(S.branch,S.day)[id]||{};const abs={...(r.abs||{})};if(t.dataset.abs)abs.reason=t.value;else abs.note=t.value.trim();abs.at=Date.now();writeRec(S.branch,S.day,id,{abs}).then(()=>t.blur()).catch(()=>{})});
 $('loadMon').onclick=loadMonth;
-$('copyCsv').onclick=async()=>{const list=dayList(S.branch,S.day,Date.now()).filter(o=>o.plan||o.in);const csv=['สาขา,วันที่,รหัส,ชื่อเล่น,ชื่อ,ตำแหน่ง,กลุ่ม,กะ,เข้า,ออก,ชม.ทำงาน,สาย(นาที),สถานะ,เหตุผล'].concat(list.map(o=>[brName(S.branch),S.day,o.s.id,o.s.nick,o.s.name,o.s.pos,o.pos,o.code,hm(o.in),hm(o.out),o.work!=null?dur(o.work):'',o.isLate?o.late:'',o.tag[1],(o.r.abs||{}).reason||''].map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(','))).join('\n');try{await navigator.clipboard.writeText(csv);$('copied').textContent='คัดลอกแล้ว วางใน Excel/Google Sheets ได้เลย'}catch(e){$('copied').textContent='คัดลอกไม่ได้ในเบราว์เซอร์นี้'}};
 /* --- อัปโหลดไฟล์ Excel --- */
 const IMP={rows:null,wb:null};
 const TH_MON_KEYS=[['ม.ค','มกรา'],['ก.พ','กุมภา'],['มี.ค','มีนา'],['เม.ย','เมษา'],['พ.ค','พฤษภา'],['มิ.ย','มิถุนา'],['ก.ค','กรกฎา'],['ส.ค','สิงหา'],['ก.ย','กันยา'],['ต.ค','ตุลา'],['พ.ย','พฤศจิ'],['ธ.ค','ธันวา']];
