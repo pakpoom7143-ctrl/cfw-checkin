@@ -346,14 +346,14 @@ function route(){
   for(const [id,x] of [['navK','kiosk'],['navO','office'],['navM','monitor'],['navR','report'],['navS','setup']]){$(id).hidden=!allowed(x);if(x===v)$(id).setAttribute('aria-current','page');else $(id).removeAttribute('aria-current')}
   $('brSel').hidden=S.role!=='admin'||v==='monitor'||v==='setup'||v==='report';
   if(v==='report')initReport();
-  if(v==='kiosk')setTimeout(()=>$('q').focus(),50);
+  if(v==='kiosk'){setTimeout(()=>$('q').focus(),50);loadWx()}
   if(v==='monitor')loadMonitor();
   if(v==='setup')renderSetup();
   if(v==='office')renderOffice();
 }
 window.addEventListener('hashchange',route);
 function fillBrSel(){const o=S.branches.map(b=>`<option value="${esc(b.id)}">${esc(b.name||b.id)}</option>`).join('');$('impBr').innerHTML=o;$('impBr').disabled=S.role!=='admin';$('brSel').innerHTML=o;$('brSel').value=S.branch||'';$('mBr').innerHTML='<option value="*">ทุกสาขา</option>'+o;$('rBr').innerHTML=(S.role==='admin'?'<option value="*">ทุกสาขา</option>':'')+o;$('rBrL').style.display=S.role==='admin'?'':'none';$('mBrL').style.display=S.role==='admin'?'':'none';$('mBrL').hidden=S.role!=='admin'}
-function setBranch(b){S.branch=b;$('impBr').value=b;try{localStorage.setItem('cfw-branch',b)}catch(e){}$('brSel').value=b;for(const kk of Object.keys(S.subs)){S.subs[kk].stop();delete S.subs[kk]}prune();rosterInfo();renderLive()}
+function setBranch(b){S.branch=b;if(!$('kiosk').hidden)setTimeout(()=>loadWx(true),0);$('impBr').value=b;try{localStorage.setItem('cfw-branch',b)}catch(e){}$('brSel').value=b;for(const kk of Object.keys(S.subs)){S.subs[kk].stop();delete S.subs[kk]}prune();rosterInfo();renderLive()}
 function applyCfg(){$('fPos').innerHTML='<option value="">ทุกตำแหน่ง</option>'+POS().map(p=>`<option>${esc(p)}</option>`).join('');$('appTitle').textContent=C().title||DEF.title;document.title=C().title||DEF.title}
 
 /* ---------- events ---------- */
@@ -480,6 +480,26 @@ async function exportReport(){
   XLSX.writeFile(wb,'report_'+(R.scope==='*'?'all':R.scope)+'_'+R.f+'_'+R.t+'.xlsx');
 }
 $('rLoad').onclick=loadReport;$('rXlsx').onclick=exportReport;$('rPos').onchange=renderReport;$('rSt').onchange=renderReport;
+
+
+/* ---------- พยากรณ์อากาศ (Open-Meteo, ฟรี ไม่ต้องใช้คีย์) ตามพิกัดสาขา ---------- */
+const WXC=[[0,'☀','ฟ้าใส'],[1,'🌤','มีเมฆบางส่วน'],[2,'⛅','มีเมฆเป็นส่วนมาก'],[3,'☁','เมฆมาก'],[45,'🌫','หมอก'],[48,'🌫','หมอกจัด'],[51,'🌦','ฝนปรอย'],[53,'🌦','ฝนปรอย'],[55,'🌦','ฝนปรอยหนัก'],[61,'🌧','ฝนเล็กน้อย'],[63,'🌧','ฝนปานกลาง'],[65,'🌧','ฝนหนัก'],[66,'🌧','ฝนเย็นจัด'],[67,'🌧','ฝนเย็นจัด'],[80,'🌦','ฝนตกเป็นช่วง'],[81,'🌧','ฝนตกเป็นช่วง ปานกลาง'],[82,'⛈','ฝนตกหนักเป็นช่วง'],[95,'⛈','พายุฝนฟ้าคะนอง'],[96,'⛈','พายุฝนฟ้าคะนอง ลูกเห็บ'],[99,'⛈','พายุฝนฟ้าคะนอง ลูกเห็บ']];
+const wxOf=c=>{let r=WXC[0];for(const x of WXC)if(c>=x[0])r=x;return r};
+const WX={at:0,br:null};
+async function loadWx(force){
+  const b=curBranch();if(!b||b.lat==null||b.lng==null||b.lat===''||isNaN(+b.lat)){$('wx').innerHTML='<div class="d">ยังไม่มีพิกัดสาขา จึงแสดงพยากรณ์อากาศไม่ได้ (HO ตั้งพิกัดได้ที่หน้า Setup)</div>';$('wx').hidden=S.role==='kiosk';WX.br=null;return}
+  if(!force&&WX.br===b.id&&Date.now()-WX.at<15*6e4)return;
+  WX.br=b.id;WX.at=Date.now();
+  try{
+    const u='https://api.open-meteo.com/v1/forecast?latitude='+(+b.lat).toFixed(4)+'&longitude='+(+b.lng).toFixed(4)+'&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,precipitation&hourly=temperature_2m,precipitation_probability,weather_code&forecast_hours=7&timezone=Asia%2FBangkok';
+    const r=await fetch(u);if(!r.ok)throw new Error('HTTP '+r.status);const j=await r.json();
+    const c=j.current,[,ic,tx]=wxOf(c.weather_code),H=j.hourly;
+    const hrs=H.time.slice(1,7).map((t,i)=>{const p=H.precipitation_probability[i+1];return `<div><span>${esc(t.slice(11,16))}</span><b>${wxOf(H.weather_code[i+1])[1]}</b><span>${Math.round(H.temperature_2m[i+1])}°</span><span class="${p>=50?'rain':''}">☂ ${p??'-'}%</span></div>`}).join('');
+    $('wx').innerHTML=`<div class="now"><span class="ic">${ic}</span><span class="t">${Math.round(c.temperature_2m)}°C</span><span class="d">${esc(tx)}<br>รู้สึกเหมือน ${Math.round(c.apparent_temperature)}° · ความชื้น ${Math.round(c.relative_humidity_2m)}%</span></div><div class="hrs">${hrs}</div><small>พยากรณ์อากาศ ณ ${esc(brName(b.id))} · อัปเดต ${hm(Date.now())} · ข้อมูล Open-Meteo</small>`;
+    $('wx').hidden=false;
+  }catch(e){WX.at=Date.now()-12*6e4;$('wx').hidden=true}
+}
+setInterval(()=>{if(S.role&&!$('kiosk').hidden&&!document.hidden)loadWx()},60000);
 
 /* ---------- QR หน้าประตู (เปลี่ยนทุก 30 วินาที) ---------- */
 const QR={t:null,exp:0,br:null,busy:false};

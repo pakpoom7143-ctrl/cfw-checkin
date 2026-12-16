@@ -174,6 +174,7 @@ main>.bar .note{color:#ffe1e5}
 .st{display:inline-block;padding:2px 10px;border-radius:999px;font-size:13px;white-space:nowrap}.st-ok{background:var(--mint);color:var(--mintInk)}.st-late{background:var(--orgBg);color:var(--amber)}.st-swap{background:#e3edfb;color:#0068b3}.st-abs{background:var(--redBg);color:var(--red)}.st-leave,.st-wait{background:var(--soft);color:var(--mute)}.st-ex{background:#fff3c4;color:#7a5a00}.st-miss{background:var(--amberBg);color:var(--amber)}
 #rSum th,#rDet th{cursor:pointer}
 #rKpis{grid-template-columns:repeat(auto-fit,minmax(118px,1fr))}#rKpis .num{font-size:36px}
+.wx{background:#ffffff1f;border:1px solid #ffffff40;border-radius:14px;padding:12px 14px;margin-top:16px;color:#fff;width:clamp(220px,26vw,360px)}.wx .now>*{flex:none}.wx .now .d{flex:1;min-width:0}.wx .hrs span{display:block}.wx .now{display:flex;align-items:center;gap:12px}.wx .ic{font-size:38px;line-height:1}.wx .t{font-family:Kanit;font-size:34px;line-height:1}.wx .d{font-size:14px;line-height:1.35}.wx .hrs{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px;margin-top:8px;text-align:center;font-size:12px}.wx .hrs b{display:block;font-size:18px;font-weight:400}.wx .hrs .rain{color:var(--hi);font-weight:600}.wx small{display:block;font-size:11px;opacity:.75;margin-top:6px}
 </style><script src="/vendor/qrcode.js"></script><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script></head>
 <body>
 <header>
@@ -196,7 +197,7 @@ main>.bar .note{color:#ffe1e5}
 <section id="kiosk" class="view" hidden>
   <div class="kL">
     <div class="door">
-      <div><div id="qrBox" class="qrBox" role="img" aria-label="QR สำหรับเข้างาน"></div><div class="qtimer">QR ใหม่ใน <b id="qSec">30</b> วินาที<i><s id="qBar"></s></i></div></div>
+      <div><div id="qrBox" class="qrBox" role="img" aria-label="QR สำหรับเข้างาน"></div><div class="qtimer">QR ใหม่ใน <b id="qSec">30</b> วินาที<i><s id="qBar"></s></i></div><div id="wx" class="wx" hidden></div></div>
       <div>
         <div class="clock num" id="clock">--:--</div><div class="date" id="today"></div>
         <h2 class="scanT">สแกนด้วยกล้องมือถือ เพื่อเข้างาน / ออกงาน</h2>
