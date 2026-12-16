@@ -494,9 +494,8 @@ async function loadWx(force){
     const u='https://api.open-meteo.com/v1/forecast?latitude='+(+b.lat).toFixed(4)+'&longitude='+(+b.lng).toFixed(4)+'&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,precipitation&hourly=temperature_2m,precipitation_probability,weather_code&forecast_hours=7&timezone=Asia%2FBangkok';
     const r=await fetch(u);if(!r.ok)throw new Error('HTTP '+r.status);const j=await r.json();
     const c=j.current,[,ic,tx]=wxOf(c.weather_code),H=j.hourly;
-    const hrs=H.time.slice(1,7).map((t,k)=>{const p=H.precipitation_probability[k+1];return `<div title="${Math.round(H.temperature_2m[k+1])}°"><span class="hh">${esc(t.slice(11,16))}</span><span>${wxOf(H.weather_code[k+1])[1]}<span class="${p>=50?'rain':''}">${p??'-'}%</span></span></div>`}).join('');
-    $('wx').title='พยากรณ์อากาศ ณ '+brName(b.id)+' · อัปเดต '+hm(Date.now())+' · ข้อมูล Open-Meteo';
-    $('wx').innerHTML=`<div class="now"><span class="ic">${ic}</span><span class="t">${Math.round(c.temperature_2m)}°</span><span class="d">${esc(tx)} · รู้สึก ${Math.round(c.apparent_temperature)}° · ชื้น ${Math.round(c.relative_humidity_2m)}%</span></div><div class="hrs">${hrs}</div>`;
+    const hrs=H.time.slice(1,7).map((t,i)=>{const p=H.precipitation_probability[i+1];return `<div><span>${esc(t.slice(11,16))}</span><b>${wxOf(H.weather_code[i+1])[1]}</b><span>${Math.round(H.temperature_2m[i+1])}°</span><span class="${p>=50?'rain':''}">☂ ${p??'-'}%</span></div>`}).join('');
+    $('wx').innerHTML=`<div class="now"><span class="ic">${ic}</span><span class="t">${Math.round(c.temperature_2m)}°C</span><span class="d">${esc(tx)}<br>รู้สึกเหมือน ${Math.round(c.apparent_temperature)}° · ความชื้น ${Math.round(c.relative_humidity_2m)}%</span></div><div class="hrs">${hrs}</div><small>พยากรณ์อากาศ ณ ${esc(brName(b.id))} · อัปเดต ${hm(Date.now())} · ข้อมูล Open-Meteo</small>`;
     $('wx').hidden=false;
   }catch(e){WX.at=Date.now()-12*6e4;$('wx').hidden=true}
 }
