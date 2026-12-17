@@ -37,7 +37,7 @@ const TZ = 7 * 3600e3;
 const bkKey = t => new Date(t + TZ).toISOString().slice(0, 10);
 const addK = (k, n) => bkKey(Date.parse(k + 'T12:00:00+07:00') + n * 864e5);
 const sStart = (k, h) => Date.parse(k + 'T00:00:00+07:00') + h * 36e5;
-const startOf = c => { const m = /^W?(\d{1,2})$/.exec(String(c || '').trim()); return m ? +m[1] : null; };
+const startOf = c => { const m = /^\**W?(\d{1,2})$/.exec(String(c || '').trim()); return m ? +m[1] : null; };
 const hmTH = t => new Date(t).toLocaleTimeString('th-TH', { timeZone: 'Asia/Bangkok', hour: '2-digit', minute: '2-digit' });
 const TYPES = ['ประจำ', 'สัญญา', 'รายวัน'];
 let DEF_ROSTER = null;

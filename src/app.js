@@ -27,7 +27,7 @@ const POSL=()=>C().positions&&C().positions.length?C().positions:DEF.positions;
 const POS=()=>POSL().map(p=>p.name);
 // จับคู่ตำแหน่ง: คำที่ยาวกว่า (เจาะจงกว่า) ชนะก่อน เช่น "Temporary-Picker (Loader)" => Loader
 function posGroup(p){const ex=POS().find(n=>n.toLowerCase()===String(p||'').trim().toLowerCase());if(ex)return ex;p=String(p||'').toLowerCase();let best=null,bl=-1;for(const g of POSL())for(const w of String(g.kw||'').split(',').map(s=>s.trim().toLowerCase()).filter(Boolean)){if(w==='*'){if(bl<0){best=g.name;bl=0}}else if(p.includes(w)){const i=p.lastIndexOf(w);const sc=w.length+i/100;if(sc>bl){best=g.name;bl=sc}}}return best||POS()[POS().length-1]}
-const startOf=code=>{const m=/^W?(\d{1,2})$/.exec(String(code||'').trim());return m?+m[1]:null};
+const startOf=code=>{const m=/^\**W?(\d{1,2})$/.exec(String(code||'').trim());return m?+m[1]:null};
 const groupOf=h=>{if(h==null)return null;for(const g of GROUPS()){const f=+g.from,t=+g.to;if(f<=t?(h>=f&&h<=t):(h>=f||h<=t))return g.id}return GROUPS()[GROUPS().length-1].id};
 const gName=id=>(GROUPS().find(g=>g.id===id)||{}).name||'-';
 const brName=id=>(S.branches.find(b=>b.id===id)||{}).name||id;
@@ -329,9 +329,14 @@ function normPos(v){let x=String(v??'').replace(/\s+/g,' ').trim();if(!x)return 
   return x.replace(/(^|[\s(\-\/])([a-z])/g,(a,b,c)=>b+c.toUpperCase())}
 function normId(v){let x=String(v??'').trim();if(/^\d+\.0+$/.test(x))x=String(parseInt(x,10));if(/^\d+(\.\d+)?e\+\d+$/i.test(x))x=String(Math.round(+x));return x.replace(/\s+/g,'')}
 const shortName=n=>n.replace(/^(นางสาว|นาง|นาย|น\.ส\.|Mr\.?|Ms\.?|Mrs\.?|Miss)\s*/i,'').split(' ')[0];
-function normStaff(list){if(!Array.isArray(list))return list;return list.map(s=>{const name=String(s.name||'').replace(/\s+/g,' ').trim();const nick=String(s.nick||'').trim()||shortName(name);
+const WD_RE=/^(จ|อ|พ|พฤ|ศ|ส|อา|mon|tue|wed|thu|fri|sat|sun)\.?$/i;
+const isHeadRow=s=>{const t=x=>String(x||'').replace(/\s+/g,' ').trim();return H_NAME.test(t(s.name))||H_ID.test(t(s.id))||(H_POS.test(t(s.pos))&&H_NICK.test(t(s.nick)))||(H_POS.test(t(s.nick))&&H_NICK.test(t(s.pos)))};
+function normStaff(list){if(!Array.isArray(list))return list;
+  const hd=list.find(isHeadRow),swap=hd&&H_POS.test(String(hd.nick||'').trim())&&H_NICK.test(String(hd.pos||'').trim());
+  list=list.filter(s=>{if(isHeadRow(s))return false;const dd=(s.d||[]).map(x=>String(x||'').trim()).filter(Boolean);return !(dd.length&&dd.every(x=>WD_RE.test(x))&&!/^\d{6,}$/.test(String(s.id||'')))}).map(s=>swap?{...s,nick:s.pos,pos:s.nick}:s);
+  return list.map(s=>{const name=String(s.name||'').replace(/\s+/g,' ').trim();const nick=String(s.nick||'').trim()||shortName(name);
   return {id:normId(s.id)||('X-'+nick),name,nick,pos:normPos(s.pos),d:Array.from({length:31},(_,i)=>normCode((s.d||[])[i]))}})}
-const H_ID=/^(รหัส|รหัสพนักงาน|emp\.?\s*(id|no|code)|employee\s*(id|no|code)|id|staff\s*id|code)$/i,H_NAME=/^(ชื่อ\s*-?\s*(สกุล|นามสกุล)|ชื่อ|name|full\s*name|employee\s*name)$/i,H_NICK=/^(ชื่อเล่น|nick\s*name|nickname|nick)$/i,H_POS=/^(ตำแหน่ง(งาน)?|position|job\s*title|role)$/i;
+const H_ID=/^(รหัส|รหัสพนักงาน|emp\.?\s*(id|no|code)|employee\s*(id|no|code)|id|staff\s*id|code)$/i,H_NAME=/^(ชื่อ\s*-?\s*(สกุล|นามสกุล)(\s*\(.*\))?|ชื่อ\s*\(.*\)|ชื่อ|name|full\s*name|employee\s*name)$/i,H_NICK=/^(ชื่อเล่น(\s*\(.*\))?|nick\s*name|nickname|nick)$/i,H_POS=/^((ชื่อ)?ตำแหน่ง(งาน)?|position|job\s*title|role)$/i;
 function dayOfHeader(x){x=String(x||'').trim();if(/^\d{1,2}$/.test(x))return +x;let m=/^(\d{1,2})[\/.-](\d{1,2})([\/.-]\d{2,4})?$/.exec(x);if(m)return +m[1]<=12&&+m[2]>12?null:+m[1]===1||+m[2]===1?1:null;m=/^\d{4}-\d{2}-(\d{2})/.exec(x);if(m)return +m[1];return null}
 function parseRoster(txt){
   const L=txt.split(/\r?\n/).map(l=>l.split('\t').map(x=>(x||'').trim().replace(/\s+/g,' ')));
@@ -347,7 +352,7 @@ function parseRoster(txt){
 function rosterCheck(list){const W=[];const ids=new Map();for(const s of list)ids.set(s.id,(ids.get(s.id)||0)+1);
   const dup=[...ids].filter(([,n])=>n>1).map(([k])=>k);if(dup.length)W.push('รหัสซ้ำ: '+dup.slice(0,5).join(', '));
   const noId=list.filter(s=>s.id.startsWith('X-')).length;if(noId)W.push(noId+' คนไม่มีรหัสพนักงาน (ใช้ชื่อเล่นแทน)');
-  const bad=new Set();for(const s of list)for(const c of s.d)if(c&&!/^(W?\d{1,2}|W|F|C|V|S|ลา)$/.test(c))bad.add(c);if(bad.size)W.push('รหัสกะที่ระบบไม่รู้จัก: '+[...bad].slice(0,8).join(', '));
+  const bad=new Set();for(const s of list)for(const c of s.d)if(c&&!/^(\**W?\d{1,2}|W|F|C|V|S|ลา)$/.test(c))bad.add(c);if(bad.size)W.push('รหัสกะที่ระบบไม่รู้จัก: '+[...bad].slice(0,8).join(', '));
   const hrs=new Set();for(const s of list)for(const c of s.d){const h=startOf(c);if(h!=null&&h>23)hrs.add(c)}if(hrs.size)W.push('ชั่วโมงเริ่มกะเกิน 23: '+[...hrs].join(', '));
   return W}
 function rosterPreview(list,src){
@@ -649,7 +654,7 @@ const E_CODES=['4','5','6','7','8','10','12','14','21','W5','W14','W21','F','C',
 const posGroup3=raw=>{raw=String(raw||'').replace(/\s+/g,' ').trim();if(!raw||raw==='-')return 'อื่น ๆ';if(/supervisor|fulfil+ment\s*manager|section\s*manager|^ffm\b|^sm[_\s-]/i.test(raw))return 'Supervisor/FFM';return /loader/i.test(raw)?'Loader':/picker/i.test(raw)?'Picker':/planner|admin/i.test(raw)?'Planner':'อื่น ๆ'};
 const eDays=()=>{const [y,mm]=E.m.split('-').map(Number);return new Date(y,mm,0).getDate()};
 const eWd=d=>{const [y,mm]=E.m.split('-').map(Number);return new Date(y,mm-1,d).getDay()};
-const cKind=c=>!c?'':c==='F'?'off':/^W\d/.test(c)?'w':/^\d+$/.test(c)?'on':/^(C|V|S|ลา)$/.test(c)?'lv':'bad';
+const cKind=c=>!c?'':c==='F'?'off':/^\**W\d/.test(c)?'w':/^\**\d+$/.test(c)?'on':/^(C|V|S|ลา)$/.test(c)?'lv':'bad';
 const prevMon=m=>{const [y,mm]=m.split('-').map(Number);const d=new Date(y,mm-2,1);return d.getFullYear()+'-'+pad(d.getMonth()+1)};
 function eSetDirty(v){E.dirty=v;$('eSave').classList.toggle('pulse',v);$('eState').textContent=v?'● ยังไม่ได้บันทึก':(E.src||'')}
 function initShift(){
@@ -736,22 +741,23 @@ $('eSave').onclick=async()=>{const list=eClean();if(!list.length)return $('eMsg'
   try{await call({op:'set',path:P.roster(E.b,E.m),data:{month:E.m,branch:E.b,staff:norm,at:Date.now(),by:S.role}});const a=norm.slice();a.__db=1;S.rosters[E.b+'|'+E.m]=a;
     E.src='✓ ตารางที่บันทึกในระบบ';E.all=null;eSetDirty(false);$('eMsg').textContent='✓ บันทึกตารางกะ '+E.m+' ของ '+brName(E.b)+' แล้ว '+norm.length+' คน';rosterInfo();renderLive()}catch(e){$('eMsg').textContent='บันทึกไม่สำเร็จ: '+e.message}};
 async function exportStyled(list,m,brn){
-  try{const r=await fetch('/templates/roster_'+m+'.xlsx');if(!r.ok)return false;const buf=new Uint8Array(await r.arrayBuffer());if(buf.length<2000)return false;
+  try{const r=await fetch('/templates/roster_'+m+'.xlsx',{cache:'no-store'});if(!r.ok){E.why='ไม่พบไฟล์ Template ของเดือน '+m+' ('+r.status+')';return false}const buf=new Uint8Array(await r.arrayBuffer());if(buf.length<2000)return false;
     const C_=XLSX.CFB,c=C_.read(buf,{type:'array'});const i=c.FullPaths.findIndex(p=>/xl\/worksheets\/sheet1\.xml$/.test(p));if(i<0)return false;
     let x=new TextDecoder().decode(c.FileIndex[i].content);
     const xe=v=>String(v).replace(/[&<>"]/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[ch]));
     const col=n=>{let q='';n++;while(n){const k=(n-1)%26;q=String.fromCharCode(65+k)+q;n=Math.floor((n-1)/26)}return q};
     const put=(ref,val,num)=>{if(val==null||val==='')return;const re=new RegExp('<c r="'+ref+'"((?: s="\\d+")?)[^>]*?(?:/>|>[\\s\\S]*?</c>)');x=x.replace(re,(m0,st)=>num?`<c r="${ref}"${st}><v>${val}</v></c>`:`<c r="${ref}"${st} t="inlineStr"><is><t>${xe(val)}</t></is></c>`)};
-    if(list.length>60)return false;
+    if(list.length>60){E.why='มีพนักงานเกิน 60 คน';return false}
     put('H1',brn);
     list.forEach((s,k)=>{const r=4+k;put('B'+r,s.id);put('C'+r,s.name);put('D'+r,s.nick);put('E'+r,s.pos);
       s.d.forEach((cd,di)=>{if(cd)put(col(7+di)+r,cd,/^\d+$/.test(cd))})});
     const enc=new TextEncoder().encode(x);c.FileIndex[i].content=enc;c.FileIndex[i].size=enc.length;
     try{C_.utils.cfb_del(c,'/Sh33tJ5')}catch(e){}
     const out=C_.write(c,{type:'array',fileType:'zip'});const bl=new Blob([out],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
-    const a=document.createElement('a');a.href=URL.createObjectURL(bl);a.download='roster_'+E.b+'_'+m+'.xlsx';document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},2000);return true}catch(e){console.warn('styled export',e);return false}}
+    const a=document.createElement('a');a.href=URL.createObjectURL(bl);a.download='roster_'+E.b+'_'+m+'.xlsx';document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},2000);return true}catch(e){console.warn('styled export',e);E.why=e.message;return false}}
 $('eXlsx').onclick=async()=>{try{await loadXlsx()}catch(e){return $('eMsg').textContent=e.message}
-  if(await exportStyled(eClean().filter(r=>r.name||r.nick),E.m,brName(E.b)))return;
+  E.why='';if(await exportStyled(eClean().filter(r=>r.name||r.nick),E.m,brName(E.b))){$('eMsg').textContent='✓ ดาวน์โหลดไฟล์แบบ Template แล้ว';return}
+  $('eMsg').textContent='ดาวน์โหลดเป็นไฟล์แบบธรรมดา: '+(E.why||'ไม่ทราบสาเหตุ');
   const [y,mm]=E.m.split('-').map(Number),nd=eDays(),list=eClean();
   const ws=XLSX.utils.aoa_to_sheet([['ตารางกะ ประจำเดือน '+TH_MON[mm-1]+' '+(y+543)+' · '+brName(E.b)],['ลำดับ','รหัส','ชื่อ-สกุล','ชื่อเล่น','ตำแหน่ง','เบอร์โทร','วันหยุด',...Array.from({length:nd},(_,i)=>i+1)],['','','','','','','',...Array.from({length:nd},(_,i)=>WD_TH[eWd(i+1)])],
     ...list.map((s,i)=>[i+1,s.id,s.name,s.nick,s.pos,'','',...s.d.slice(0,nd).map(c=>/^\d+$/.test(c)?+c:c)])]);
@@ -763,7 +769,7 @@ window.addEventListener('beforeunload',e=>{if(E.dirty){e.preventDefault();e.retu
 /* ---------- ดูตารางกะ (อ่านอย่างเดียว แบบไฟล์ Excel) ---------- */
 const EN_WD=['SUN','MON','TUE','WED','THU','FRI','SAT'];
 const rvPos=p=>{p=String(p||'');return /lead/i.test(p)?'pLead':/supervisor|ffm|manager|^sm_/i.test(p)?'pSup':/temporary/i.test(p)?'pTmp':/loader/i.test(p)?'pLd':/picker/i.test(p)?'pPk':/admin|planner/i.test(p)?'pAd':''};
-const rvCode=c=>!c?'':c==='F'?'cF':/^W/.test(c)?'cW':c==='C'?'cC':c==='V'?'cV':/^(S|ลา)$/.test(c)?'cS':(/^\d+$/.test(c)&&(+c>=17||+c<=3))?'cN':'';
+const rvCode=c=>!c?'':c==='F'?'cF':/^\**W/.test(c)?'cW':c==='C'?'cC':c==='V'?'cV':/^(S|ลา)$/.test(c)?'cS':(/^\d+$/.test(c)&&(+c>=17||+c<=3))?'cN':'';
 function eMode(v){E.mode=v;$('eTabV').setAttribute('aria-selected',v==='view');$('eTabE').setAttribute('aria-selected',v==='edit');$('eViewBox').hidden=v!=='view';$('eEditBox').hidden=v!=='edit';$('ePrint').hidden=v!=='view';if(v==='view')renderView()}
 function renderView(){if(E.mode!=='view')return;const nd=eDays(),[y,mm]=E.m.split('-').map(Number),R=eClean();
   const saved=!E.dirty&&/บันทึกในระบบ/.test(E.src||'');
