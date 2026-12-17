@@ -1173,7 +1173,23 @@ $('eSave').onclick=async()=>{const list=eClean();if(!list.length)return $('eMsg'
   $('eMsg').textContent='กำลังบันทึก…';
   try{await call({op:'set',path:P.roster(E.b,E.m),data:{month:E.m,branch:E.b,staff:norm,at:Date.now(),by:S.role}});const a=norm.slice();a.__db=1;S.rosters[E.b+'|'+E.m]=a;
     E.src='✓ ตารางที่บันทึกในระบบ';E.all=null;eSetDirty(false);$('eMsg').textContent='✓ บันทึกตารางกะ '+E.m+' ของ '+brName(E.b)+' แล้ว '+norm.length+' คน';rosterInfo();renderLive()}catch(e){$('eMsg').textContent='บันทึกไม่สำเร็จ: '+e.message}};
+async function exportStyled(list,m,brn){
+  try{const r=await fetch('/templates/roster_'+m+'.xlsx');if(!r.ok)return false;const buf=new Uint8Array(await r.arrayBuffer());if(buf.length<2000)return false;
+    const C_=XLSX.CFB,c=C_.read(buf,{type:'array'});const i=c.FullPaths.findIndex(p=>/xl\/worksheets\/sheet1\.xml$/.test(p));if(i<0)return false;
+    let x=new TextDecoder().decode(c.FileIndex[i].content);
+    const xe=v=>String(v).replace(/[&<>"]/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[ch]));
+    const col=n=>{let q='';n++;while(n){const k=(n-1)%26;q=String.fromCharCode(65+k)+q;n=Math.floor((n-1)/26)}return q};
+    const put=(ref,val,num)=>{if(val==null||val==='')return;const re=new RegExp('<c r="'+ref+'"((?: s="\\d+")?)[^>]*?(?:/>|>[\\s\\S]*?</c>)');x=x.replace(re,(m0,st)=>num?`<c r="${ref}"${st}><v>${val}</v></c>`:`<c r="${ref}"${st} t="inlineStr"><is><t>${xe(val)}</t></is></c>`)};
+    if(list.length>60)return false;
+    put('H1',brn);
+    list.forEach((s,k)=>{const r=4+k;put('B'+r,s.id);put('C'+r,s.name);put('D'+r,s.nick);put('E'+r,s.pos);
+      s.d.forEach((cd,di)=>{if(cd)put(col(7+di)+r,cd,/^\d+$/.test(cd))})});
+    const enc=new TextEncoder().encode(x);c.FileIndex[i].content=enc;c.FileIndex[i].size=enc.length;
+    try{C_.utils.cfb_del(c,'/Sh33tJ5')}catch(e){}
+    const out=C_.write(c,{type:'array',fileType:'zip'});const bl=new Blob([out],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+    const a=document.createElement('a');a.href=URL.createObjectURL(bl);a.download='roster_'+E.b+'_'+m+'.xlsx';document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},2000);return true}catch(e){console.warn('styled export',e);return false}}
 $('eXlsx').onclick=async()=>{try{await loadXlsx()}catch(e){return $('eMsg').textContent=e.message}
+  if(await exportStyled(eClean().filter(r=>r.name||r.nick),E.m,brName(E.b)))return;
   const [y,mm]=E.m.split('-').map(Number),nd=eDays(),list=eClean();
   const ws=XLSX.utils.aoa_to_sheet([['ตารางกะ ประจำเดือน '+TH_MON[mm-1]+' '+(y+543)+' · '+brName(E.b)],['ลำดับ','รหัส','ชื่อ-สกุล','ชื่อเล่น','ตำแหน่ง','เบอร์โทร','วันหยุด',...Array.from({length:nd},(_,i)=>i+1)],['','','','','','','',...Array.from({length:nd},(_,i)=>WD_TH[eWd(i+1)])],
     ...list.map((s,i)=>[i+1,s.id,s.name,s.nick,s.pos,'','',...s.d.slice(0,nd).map(c=>/^\d+$/.test(c)?+c:c)])]);
