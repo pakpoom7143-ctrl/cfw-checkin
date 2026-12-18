@@ -127,7 +127,7 @@ function pick(id){
   if($('bBrk'))$('bBrk').onclick=async()=>{const bt=$('bBrk'),a=bt.dataset.a;bt.disabled=true;let res;
     try{res=await call({op:'punch',branch:b,k:d.k,emp:id,act:a})}catch(e){showPick(`<h2 class="who">${esc(s.nick)}</h2><div class="res late">${esc(e.message)}</div>`);clearTimeout(S.clear);S.clear=setTimeout(resetPick,6000);return}
     const msg=a==='bs'?'เริ่มพัก '+hm(res.t)+' · กลับก่อน '+hm(res.t+BRK()*6e4):'กลับจากพัก '+hm(res.t);
-    showPick(`<h2 class="who">${esc(s.nick)}</h2>`+(a==='bs'?kBrkRing(res.t)+'<p class="hint">กลับมาแล้ว แตะชื่อตัวเองอีกครั้ง แล้วกด "กลับจากพัก" · หรือดูเวลาที่เหลือบนมือถือ (สแกน QR)</p>':`<div class="res ok">${esc(msg)}</div>`));if(a==='bs')kBrkTick(res.t);S.recent.unshift({n:s.nick,m:msg});S.recent=S.recent.slice(0,8);renderRecent();refreshDay(b,d.k);clearTimeout(S.clear);S.clear=setTimeout(resetPick,a==='bs'?12000:5000)};
+    showPick(`<h2 class="who">${esc(s.nick)}</h2><div class="res ${a==='bs'?'info':'ok'}">${esc(msg)}</div>`);if(a==='bs')kBrkFull(s.nick,res.t,15000);S.recent.unshift({n:s.nick,m:msg});S.recent=S.recent.slice(0,8);renderRecent();refreshDay(b,d.k);clearTimeout(S.clear);if(a!=='bs')S.clear=setTimeout(resetPick,5000)};
   if($('bAct'))$('bAct').onclick=async()=>{
     const btn=$('bAct');btn.disabled=true;const dd=decide(id,Date.now());let geo=null;
     const br=curBranch();
@@ -146,6 +146,10 @@ function showPick(h){$('pick').innerHTML=h}
 /* kiosk: big lunch-break countdown */
 let kBrkT=0;
 function kBrkRing(bs){const end=bs+BRK()*6e4;return `<div class="brkBox" style="margin:8px 0"><p class="note" style="margin:0">เริ่มพัก ${hm(bs)} · กลับก่อน ${hm(end)}</p><div class="brkRing"><div class="brkCd" id="kBrkCd">--:--</div><div class="note" id="kBrkLb">เวลาพักที่เหลือ</div></div><div class="brkBar"><i id="kBrkBar"></i></div></div>`}
+function kBrkFull(nick,bs,ms){const end=bs+BRK()*6e4;let ov=$('kBrkOv');if(!ov){ov=document.createElement('div');ov.id='kBrkOv';document.body.appendChild(ov)}
+  ov.innerHTML=`<div class="kbo"><div class="kboT">🍚 พักทานข้าว</div><div class="kboN">${esc(nick)}</div><div class="brkRing kboR"><div class="brkCd" id="kBrkCd">--:--</div><div class="note" id="kBrkLb">เวลาพักที่เหลือ</div></div><div class="kboS">เริ่มพัก ${hm(bs)} · กลับก่อน <b>${hm(end)}</b></div><div class="brkBar" style="max-width:720px"><i id="kBrkBar"></i></div><p class="kboH">กลับมาแล้ว แตะชื่อตัวเองอีกครั้ง แล้วกด "กลับจากพัก" · หรือสแกน QR ด้วยมือถือเพื่อดูเวลาที่เหลือ</p><button class="big" id="kBrkX">ปิด (<span id="kBrkS"></span>)</button></div>`;
+  ov.hidden=false;kBrkTick(bs);let left=Math.round((ms||15000)/1000);const close=()=>{ov.hidden=true;ov.innerHTML='';clearInterval(cd);resetPick()};
+  const cd=setInterval(()=>{left--;const e=$('kBrkS');if(e)e.textContent=left+' วิ';if(left<=0)close()},1000);$('kBrkS').textContent=left+' วิ';$('kBrkX').onclick=close;ov.onclick=e=>{if(e.target===ov)close()}}
 function kBrkTick(bs){const end=bs+BRK()*6e4;const t=()=>{const el=$('kBrkCd');if(!el){clearInterval(kBrkT);return}const r=end-Date.now();el.textContent=r>=0?mmss(r):'+'+mmss(-r);el.classList.toggle('over',r<0);$('kBrkLb').textContent=r>=0?'เวลาพักที่เหลือ':'เกินเวลาพักแล้ว';$('kBrkBar').style.width=Math.max(0,Math.min(100,r/(BRK()*6e4)*100))+'%'};clearInterval(kBrkT);t();kBrkT=setInterval(t,1000)}
 function resetPick(){showPick('<p class="hint">หรือแตะชื่อตัวเองด้านล่าง เพื่อลงเวลาเข้า/ออกงาน</p>');const q=$('q');q.value='';if(location.hash==='#kiosk')q.focus();renderKiosk()}
 function renderRecent(){$('recent').innerHTML=S.recent.map(x=>`<li><b>${esc(x.n)}</b><span>${esc(x.m)}</span></li>`).join('')||'<li class="hint">ยังไม่มี</li>'}
