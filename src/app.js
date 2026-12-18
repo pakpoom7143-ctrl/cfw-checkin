@@ -114,7 +114,7 @@ function pick(id){
   const b=S.branch,s=staffById(b,id);if(!s){showPick(`<div class="res late">ไม่พบรหัส/ชื่อ “${esc(id)}”</div>`);return}
   const now=Date.now(),d=decide(id,now),L=LEN();
   const sh=d.h==null?'ไม่มีกะในตารางวันนี้':'กะ '+pad(d.h)+':00–'+pad((d.h+L)%24)+':00'+(d.k!==key(new Date(now))?' (กะของเมื่อวาน)':'');
-  let body=`<p class="hint">${esc(s.pos)} · ${esc(s.id)}</p><h2 class="who">${esc(s.nick)} <span style="font-size:.5em;font-weight:400">${esc(s.name)}</span></h2><p>${esc(sh)}</p>`;
+  let body=`<button class="kMonB" id="bMon">📅 ดูตารางกะทั้งเดือน</button><p class="hint">${esc(s.pos)} · ${esc(s.id)}</p><h2 class="who">${esc(s.nick)} <span style="font-size:.5em;font-weight:400">${esc(s.name)}</span></h2><p>${esc(sh)}</p>`;
   if(d.act==='done')body+=`<div class="res info">ลงเวลาครบแล้ว เข้า ${hm(d.r.in)} ออก ${hm(d.r.out)}</div><button id="bCancel">ปิด</button>`;
   else{const rr=d.act==='out'?(rows(b,d.k)[id]||{}):{},onB=rr.bs&&!rr.be;
     if(onB)body+=kBrkRing(rr.bs)+`<button class="big brk" id="bBrk" data-a="be">กลับจากพัก ${hm(now)}</button>`;
@@ -123,7 +123,7 @@ function pick(id){
     else if(rr.be)body+=`<p class="hint">พักแล้ว ${hm(rr.bs)}–${hm(rr.be)}</p>`;
     body+=`<button id="bCancel">ไม่ใช่ฉัน</button>`}
   showPick(body);if($('kBrkCd'))kBrkTick(d.act==='out'?(rows(b,d.k)[id]||{}).bs:0);
-  $('bCancel').onclick=resetPick;
+  $('bCancel').onclick=resetPick;$('bMon').onclick=()=>kMonth(id,d.k.slice(0,7));
   if($('bBrk'))$('bBrk').onclick=async()=>{const bt=$('bBrk'),a=bt.dataset.a;bt.disabled=true;let res;
     try{res=await call({op:'punch',branch:b,k:d.k,emp:id,act:a})}catch(e){showPick(`<h2 class="who">${esc(s.nick)}</h2><div class="res late">${esc(e.message)}</div>`);clearTimeout(S.clear);S.clear=setTimeout(resetPick,6000);return}
     const msg=a==='bs'?'เริ่มพัก '+hm(res.t)+' · กลับก่อน '+hm(res.t+BRK()*6e4):'กลับจากพัก '+hm(res.t);
@@ -143,6 +143,24 @@ function pick(id){
   clearTimeout(S.clear);S.clear=setTimeout(resetPick,20000);
 }
 function showPick(h){$('pick').innerHTML=h}
+/* kiosk: one person's whole-month roster popup */
+function codeInfo(c){c=String(c||'').trim();const h=startOf(c);
+  if(h!=null)return {cls:/^W\d|^\*/i.test(c)?'wh':'wk',t:pad(h)+':00',t2:pad((h+LEN())%24)+':00',lb:/^W\d/i.test(c)?'ทำงานวันหยุด':''};
+  if(!c)return {cls:'na',t:'-',lb:''};if(/^F/i.test(c))return {cls:'off',t:'หยุด',lb:''};if(/^C/i.test(c))return {cls:'off',t:'หยุด',lb:'ประเพณี'};
+  if(/^V/i.test(c))return {cls:'lv',t:'พักร้อน',lb:''};if(/^(S|ลา)/i.test(c))return {cls:'lv',t:'ลา',lb:''};if(/^W$/i.test(c))return {cls:'wk',t:'ทำงาน',lb:''};return {cls:'na',t:c,lb:''}}
+async function kMonth(id,m){const b=S.branch;let ov=$('kMonOv');if(!ov){ov=document.createElement('div');ov.id='kMonOv';document.body.appendChild(ov)}
+  ov.hidden=false;ov.innerHTML='<div class="kmo"><p class="note">กำลังโหลดตารางกะ…</p></div>';await loadRoster(b,m);
+  const s=staffById(b,id)||{nick:id,name:'',pos:''},r=S.rosters[b+'|'+m],row=r&&r.find(x=>x.id===id),[y,mo]=m.split('-').map(Number),nd=new Date(y,mo,0).getDate(),first=(new Date(y,mo-1,1).getDay()+6)%7,today=key(new Date());
+  let cells='',n={wk:0,off:0,lv:0,wh:0};for(let i=0;i<first;i++)cells+='<div class="kmd e"></div>';
+  for(let d=1;d<=nd;d++){const k=m+'-'+pad(d),c=row?row.d[d-1]:'',x=codeInfo(c);if(n[x.cls]!=null)n[x.cls]++;const dow=(first+d-1)%7;
+    cells+=`<div class="kmd ${x.cls}${k===today?' today':''}${dow>4?' we':''}"><span class="kdn">${d}</span><b>${esc(x.t)}</b>${x.t2?`<small>ถึง ${x.t2}</small>`:''}${x.lb?`<small>${esc(x.lb)}</small>`:''}</div>`}
+  const prev=new Date(y,mo-2,1),next=new Date(y,mo,1),mk=dt=>dt.getFullYear()+'-'+pad(dt.getMonth()+1);
+  ov.innerHTML=`<div class="kmo"><div class="kmoH"><div><div class="note">${esc(s.pos||'')} · ${esc(id)}</div><h2>${esc(s.nick)} <span>${esc(s.name||'')}</span></h2></div><button class="kmoX" id="kMonX" aria-label="ปิด">✕ ปิด</button></div>
+  <div class="kmoM"><button id="kMonP">‹</button><b>ตารางกะ ${TH_MON_FULL[mo-1]} ${y+543}</b><button id="kMonN">›</button></div>
+  ${row?`<div class="kmoS"><span class="wk">ทำงาน <b>${n.wk+n.wh}</b> วัน</span><span class="off">หยุด <b>${n.off}</b> วัน</span>${n.lv?`<span class="lv">ลา/พักร้อน <b>${n.lv}</b> วัน</span>`:''}${n.wh?`<span class="wh">ทำงานวันหยุด <b>${n.wh}</b> วัน</span>`:''}<span class="note">กะละ ${LEN()} ชม.</span></div>
+  <div class="kmg">${['จ.','อ.','พ.','พฤ.','ศ.','ส.','อา.'].map((w,i)=>`<div class="kmw${i>4?' we':''}">${w}</div>`).join('')}${cells}</div>`:'<div class="res info">ยังไม่มีตารางกะของเดือนนี้สำหรับคนนี้</div>'}</div>`;
+  const close=()=>{ov.hidden=true;ov.innerHTML=''};$('kMonX').onclick=close;ov.onclick=e=>{if(e.target===ov)close()};
+  $('kMonP').onclick=()=>kMonth(id,mk(prev));$('kMonN').onclick=()=>kMonth(id,mk(next));clearTimeout(S.clear)}
 /* kiosk: big lunch-break countdown */
 let kBrkT=0;
 function kBrkRing(bs){const end=bs+BRK()*6e4;return `<div class="brkBox" style="margin:8px 0"><p class="note" style="margin:0">เริ่มพัก ${hm(bs)} · กลับก่อน ${hm(end)}</p><div class="brkRing"><div class="brkCd" id="kBrkCd">--:--</div><div class="note" id="kBrkLb">เวลาพักที่เหลือ</div></div><div class="brkBar"><i id="kBrkBar"></i></div></div>`}
