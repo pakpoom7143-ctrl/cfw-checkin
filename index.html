@@ -648,7 +648,7 @@ function renderKiosk(){
   const g=S.kGroup||curGroup();const GG=GROUPS();
   const all=g==='all';
   $('kShifts').style.gridTemplateColumns='repeat('+(GG.length+1)+',minmax(0,1fr))';
-  $('kShifts').innerHTML=GG.map(x=>`<button data-g="${esc(x.id)}" aria-pressed="${x.id===g}">${esc(String(x.name).replace('กะ',''))}<span>เริ่ม ${pad(x.from)}–${pad(x.to)} น.</span></button>`).join('')+`<button data-g="all" aria-pressed="${all}">ทั้งวัน<span>ทุกกะวันนี้</span></button>`;
+  $('kShifts').innerHTML=GG.map(x=>`<button data-g="${esc(x.id)}" aria-pressed="${x.id===g}">${esc(String(x.name).replace('กะ',''))}<span>เริ่ม ${pad(x.from)}–${pad(x.to)} น.</span></button>`).join('')+`<button data-g="all" aria-pressed="${all}">ทั้งวัน<span>ทุกกะวันนี้</span></button>`+`<p class="hint" id="kgBack" style="grid-column:1/-1;margin:2px 0 0;text-align:right"></p>`;
   const dg=all?curGroup():g;const gg=GG.find(x=>x.id===dg);const night=gg&&+gg.from>+gg.to;
   const k=(!all&&night&&now.getHours()<12)?addDays(key(now),-1):key(now);
   const kd=(night&&now.getHours()<12)?addDays(key(now),-1):key(now);
@@ -925,7 +925,13 @@ function setBranch(b){S.branch=b;if(!$('kiosk').hidden)setTimeout(()=>loadWx(tru
 function applyCfg(){$('fPos').innerHTML='<option value="">ทุกตำแหน่ง</option>'+POS().map(p=>`<option>${esc(p)}</option>`).join('');$('appTitle').textContent=C().title||DEF.title;document.title=C().title||DEF.title}
 
 /* ---------- events ---------- */
-$('kShifts').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;S.kGroup=b.dataset.g;$('q').value='';renderKiosk()});
+$('kShifts').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;S.kGroup=b.dataset.g===curGroup()?null:b.dataset.g;S.kGroupAt=Date.now();$('q').value='';renderKiosk()});
+/* door PC: picked another shift tab -> jump back to the shift of the current time after 3 minutes */
+const KG_BACK=3*60e3;let kgLast=null;
+setInterval(()=>{if(location.hash!=='#kiosk'||S.role==null)return;const now=Date.now(),cg=curGroup();
+  if(S.kGroup&&now-(S.kGroupAt||0)>=KG_BACK){S.kGroup=null;kgLast=cg;renderKiosk();return}
+  if(!S.kGroup&&kgLast!==cg){kgLast=cg;renderKiosk();return}
+  const el=$('kgBack');if(el){const l=Math.max(0,KG_BACK-(now-(S.kGroupAt||0)));el.textContent=S.kGroup?'กลับไปกะตามเวลาปัจจุบันใน '+Math.floor(l/60e3)+':'+pad(Math.floor(l%60e3/1000)):''}},1000);
 $('tiles').addEventListener('click',e=>{const b=e.target.closest('.tile');if(b)pick(b.dataset.id)});
 $('q').addEventListener('input',renderKiosk);
 $('q').addEventListener('keydown',async e=>{if(e.key==='Enter'){let s=findStaff($('q').value);if(!s){await loadPeople(S.branch);s=findStaff($('q').value)}if(s)pick(s.id);else{const t=$('tiles').querySelectorAll('.tile');if(t.length===1)pick(t[0].dataset.id);else showPick('<div class="res late">ไม่พบ “'+esc($('q').value)+'” ลองพิมพ์ชื่อเล่นหรือรหัส</div>')}}});
