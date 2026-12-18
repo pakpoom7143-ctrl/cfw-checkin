@@ -134,7 +134,7 @@ export default async function handler(req, res) {
         if (!EMP_RE.test(emp)) return res.status(400).json({ error: 'รหัสไม่ถูกต้อง' });
         const s = await personState(br, emp, now);
         if (!s.staff && !s.prof) return res.json({ ...base, me: null, unknown: true });
-        return res.json({ ...base, me: profileOut(emp, s), next: { act: s.act, k: s.k, h: s.h, in: (s.r || {}).in || null, out: (s.r || {}).out || null, len: s.len }, hist: await history(br, emp, now, s) });
+        return res.json({ ...base, me: profileOut(emp, s), next: { act: s.act, k: s.k, h: s.h, in: (s.r || {}).in || null, out: (s.r || {}).out || null, bs: (s.r || {}).bs || null, be: (s.r || {}).be || null, len: s.len }, hist: await history(br, emp, now, s) });
       }
       // op self: ลงชื่อครั้งแรก (ถ้ามี reg) แล้วลงเวลา
       const reg = b.reg && typeof b.reg === 'object' ? b.reg : null;
@@ -160,12 +160,22 @@ export default async function handler(req, res) {
       if (!EMP_RE.test(emp)) return res.status(400).json({ error: 'ยังไม่ได้ลงชื่อ' });
       const s = await personState(br, emp, now);
       if (!s.staff && !s.prof) return res.status(404).json({ error: 'ไม่พบข้อมูลของคุณ ลงชื่อใหม่อีกครั้ง', code: 'reg' });
+      const want = ['bs', 'be'].includes(b.act) ? b.act : null;
+      if (want) {
+        const r0 = s.r || {};
+        if (s.act !== 'out' || !r0.in) return res.status(409).json({ error: 'ยังไม่ได้เข้างาน' });
+        if (want === 'bs' && r0.bs) return res.status(409).json({ error: 'พักไปแล้วเวลา ' + hmTH(r0.bs) + (r0.be ? ' (กลับแล้ว ' + hmTH(r0.be) + ')' : '') });
+        if (want === 'be' && (!r0.bs || r0.be)) return res.status(409).json({ error: r0.be ? 'กลับจากพักแล้วเวลา ' + hmTH(r0.be) : 'ยังไม่ได้กดพัก' });
+        await merge(`b/${br}/att/${s.k}`, { date: s.k, m: s.k.slice(0, 7), branch: br, rows: { [emp]: { [want]: now } } });
+        const me = profileOut(emp, s);
+        return res.json({ ok: true, emp, me, act: want, t: now, h: s.h, len: s.len, in: r0.in, bs: want === 'bs' ? now : r0.bs, be: want === 'be' ? now : null, branch: base.branch });
+      }
       if (s.act === 'done') return res.status(409).json({ error: 'วันนี้ลงเวลาครบแล้ว เข้า ' + hmTH(s.r.in) + ' ออก ' + hmTH(s.r.out) });
       if (s.act === 'in' && s.r && s.r.in) return res.status(409).json({ error: 'เข้างานไปแล้วเวลา ' + hmTH(s.r.in) + ' ให้หัวหน้าแก้เวลาออกงาน' });
       const me = profileOut(emp, s);
       const rec = s.act === 'in'
         ? { in: now, via: 'qr', type: me.type, pos: me.pos, nick: me.nick, ...(me.name ? { name: me.name } : {}), ...(s.h == null ? { off: true } : {}) }
-        : { out: now, viaOut: 'qr' };
+        : { out: now, viaOut: 'qr', ...(s.r && s.r.bs && !s.r.be ? { be: now } : {}) };
       await merge(`b/${br}/att/${s.k}`, { date: s.k, m: s.k.slice(0, 7), branch: br, rows: { [emp]: rec } });
       const late = s.act === 'in' && s.h != null ? Math.round((now - sStart(s.k, s.h)) / 6e4) : null;
       const worked = s.act === 'out' ? Math.round((now - s.r.in) / 6e4) : null;
@@ -214,7 +224,7 @@ export default async function handler(req, res) {
       // ลงเวลาเข้า/ออก: เวลาใช้นาฬิกาเซิร์ฟเวอร์ และตรวจพื้นที่สาขา (ถ้าเปิดไว้)
       const br = String(b.branch || ''), k = String(b.k || ''), emp = String(b.emp || ''), act = b.act;
       if (u.role !== 'admin' && br !== u.branch) return res.status(403).json({ error: 'ไม่มีสิทธิ์ลงเวลาให้สาขาอื่น' });
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(k) || !EMP_RE.test(emp) || !['in', 'out'].includes(act)) return res.status(400).json({ error: 'bad request' });
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(k) || !EMP_RE.test(emp) || !['in', 'out', 'bs', 'be'].includes(act)) return res.status(400).json({ error: 'bad request' });
       const t = Date.now();
       if (Math.abs(t - Date.parse(k + 'T12:00:00+07:00')) > 40 * 3600e3) return res.status(400).json({ error: 'วันที่ไม่ตรงกับเวลาปัจจุบัน' });
       const list = ((await getDoc('g/branches')) || {}).list || [];
@@ -231,8 +241,10 @@ export default async function handler(req, res) {
       const path = `b/${br}/att/${k}`;
       const cur = (((await getDoc(path)) || {}).rows || {})[emp] || {};
       if (act === 'in' && cur.in) return res.status(409).json({ error: 'เช็คอินไปแล้วเวลา ' + new Date(cur.in).toLocaleTimeString('th-TH', { timeZone: 'Asia/Bangkok', hour: '2-digit', minute: '2-digit' }) });
-      if (act === 'out' && (!cur.in || cur.out)) return res.status(409).json({ error: cur.out ? 'เช็คเอาท์ไปแล้ว' : 'ยังไม่ได้เช็คอิน' });
-      const rec = act === 'in' ? { in: t, via: u.role, gin: geo } : { out: t, gout: geo };
+      if (act !== 'in' && (!cur.in || cur.out)) return res.status(409).json({ error: cur.out ? 'เช็คเอาท์ไปแล้ว' : 'ยังไม่ได้เช็คอิน' });
+      if (act === 'bs' && cur.bs) return res.status(409).json({ error: 'พักไปแล้ว' });
+      if (act === 'be' && (!cur.bs || cur.be)) return res.status(409).json({ error: cur.be ? 'กลับจากพักแล้ว' : 'ยังไม่ได้กดพัก' });
+      const rec = act === 'in' ? { in: t, via: u.role, gin: geo } : act === 'out' ? { out: t, gout: geo, ...(cur.bs && !cur.be ? { be: t } : {}) } : { [act]: t };
       await merge(path, { date: k, m: k.slice(0, 7), branch: br, rows: { [emp]: rec } });
       return res.json({ ok: true, t });
     }

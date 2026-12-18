@@ -257,6 +257,15 @@ table.rv{border-collapse:collapse;font-size:13px;color:#0c0c0c;background:#fff;w
 .rv tfoot tr.sep td{border-top:2px solid #000}
 .rvLeg{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0;font-size:13px}.rvLeg span{border:1px solid #000;padding:2px 8px;color:#0c0c0c}
 @media print{header,nav,#gate,main>.bar,.eTabs,#eEditBox,.banner,#banner{display:none!important}body{background:#fff}main{padding:0!important;max-width:none!important}.rvWrap{max-height:none;overflow:visible;border:0}table.rv{font-size:9px}.rv th,.rv td{height:auto;padding:1px 2px}@page{size:A3 landscape;margin:8mm}}
+
+/* break */
+.sBrk{width:100%;padding:14px;border-radius:14px;font-size:18px;font-weight:700;background:#fff6cc;border:2px solid #f0c400;color:#5c4a00}
+.brk2{display:block;width:100%;margin-top:8px;padding:12px;border-radius:12px;font-size:18px;font-weight:700;background:#fff6cc;border:2px solid #f0c400;color:#5c4a00}
+.big.brk{background:#f0c400;color:#1d2125;border-color:#f0c400}.big.small{font-size:20px;padding:12px}
+.brkBox{display:flex;flex-direction:column;align-items:center;gap:12px;text-align:center}
+.brkRing{width:230px;height:230px;border-radius:50%;border:10px solid #ffe000;display:flex;flex-direction:column;align-items:center;justify-content:center;background:light-dark(#fffbe0,#2a2610)}
+.brkCd{font-size:56px;font-weight:800;font-variant-numeric:tabular-nums;color:var(--navy,#001840)}.brkCd.over{color:var(--red)}
+.brkBar{width:100%;height:10px;border-radius:99px;background:var(--soft);overflow:hidden}.brkBar i{display:block;height:100%;background:#f0c400;transition:width 1s linear}
 </style><script src="/vendor/qrcode.js"></script><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script></head>
 <body>
 <header>
@@ -357,6 +366,7 @@ table.rv{border-collapse:collapse;font-size:13px;color:#0c0c0c;background:#fff;w
     <button id="mLoad">รีเฟรช</button><span class="note" id="mMsg"></span>
   </div>
   <div class="kpis" id="mKpis"></div>
+  <section id="mLiveBox"><h2>คนที่อยู่ในงานตอนนี้</h2><p class="sub" id="mLiveSub"></p><div class="scroll"><table class="stack" id="mLive"></table></div></section>
   <section id="mBranchBox"><h2>สรุปรายสาขา</h2><p class="sub" id="mBrSub"></p>
   <div class="scroll"><table class="stack" id="mBranches"></table></div></section>
   <h2>สรุปรายวันทั้งเดือน</h2><p class="sub" id="mDaySub"></p>
@@ -502,7 +512,7 @@ function banner(t){$('banner').textContent=t}
 /* ---------- status ---------- */
 function statusOf(b,s,k,now){
   const code=codeOf(b,s.id,k),h=startOf(code),r=rows(b,k)[s.id]||{};
-  const o={s,code,h,g:groupOf(h),r,in:r.in,out:r.out,pos:posGroup(s.pos)};
+  const o={s,code,h,g:groupOf(h),r,in:r.in,out:r.out,pos:posGroup(s.pos),onBreak:!!(r.in&&!r.out&&r.bs&&!r.be)};
   if(r.in&&r.out)o.work=Math.min(Math.max(0,(r.out-r.in)/6e4),20*60);
   if(h==null){
     if(r.in){o.g=groupOf(new Date(r.in).getHours());o.tag=['ex','นอกตาราง'];o.unplanned=true}
@@ -551,9 +561,18 @@ function pick(id){
   const sh=d.h==null?'ไม่มีกะในตารางวันนี้':'กะ '+pad(d.h)+':00–'+pad((d.h+L)%24)+':00'+(d.k!==key(new Date(now))?' (กะของเมื่อวาน)':'');
   let body=`<p class="hint">${esc(s.pos)} · ${esc(s.id)}</p><h2 class="who">${esc(s.nick)} <span style="font-size:.5em;font-weight:400">${esc(s.name)}</span></h2><p>${esc(sh)}</p>`;
   if(d.act==='done')body+=`<div class="res info">ลงเวลาครบแล้ว เข้า ${hm(d.r.in)} ออก ${hm(d.r.out)}</div><button id="bCancel">ปิด</button>`;
-  else body+=`<button class="big ${d.act==='out'?'out':''}" id="bAct">${d.act==='in'?'เข้างาน':'ออกงาน'} ${hm(now)}</button><button id="bCancel">ไม่ใช่ฉัน</button>`;
+  else{const rr=d.act==='out'?(rows(b,d.k)[id]||{}):{},onB=rr.bs&&!rr.be;
+    if(onB)body+=`<div class="res info">กำลังพักตั้งแต่ ${hm(rr.bs)} · ${brkLeft(rr.bs,now)}</div><button class="big brk" id="bBrk" data-a="be">กลับจากพัก ${hm(now)}</button>`;
+    body+=`<button class="big ${d.act==='out'?'out':''}${onB?' small':''}" id="bAct">${d.act==='in'?'เข้างาน':'ออกงาน'} ${hm(now)}</button>`;
+    if(d.act==='out'&&!rr.bs)body+=`<button class="brk2" id="bBrk" data-a="bs">🍚 พักทานข้าว (${BRK()} นาที)</button>`;
+    else if(rr.be)body+=`<p class="hint">พักแล้ว ${hm(rr.bs)}–${hm(rr.be)}</p>`;
+    body+=`<button id="bCancel">ไม่ใช่ฉัน</button>`}
   showPick(body);
   $('bCancel').onclick=resetPick;
+  if($('bBrk'))$('bBrk').onclick=async()=>{const bt=$('bBrk'),a=bt.dataset.a;bt.disabled=true;let res;
+    try{res=await call({op:'punch',branch:b,k:d.k,emp:id,act:a})}catch(e){showPick(`<h2 class="who">${esc(s.nick)}</h2><div class="res late">${esc(e.message)}</div>`);clearTimeout(S.clear);S.clear=setTimeout(resetPick,6000);return}
+    const msg=a==='bs'?'เริ่มพัก '+hm(res.t)+' · กลับก่อน '+hm(res.t+BRK()*6e4):'กลับจากพัก '+hm(res.t);
+    showPick(`<h2 class="who">${esc(s.nick)}</h2><div class="res ${a==='bs'?'info':'ok'}">${esc(msg)}</div>`);S.recent.unshift({n:s.nick,m:msg});S.recent=S.recent.slice(0,8);renderRecent();refreshDay(b,d.k);clearTimeout(S.clear);S.clear=setTimeout(resetPick,5000)};
   if($('bAct'))$('bAct').onclick=async()=>{
     const btn=$('bAct');btn.disabled=true;const dd=decide(id,Date.now());let geo=null;
     const br=curBranch();
@@ -650,6 +669,7 @@ function renderOffice(){
     [sm.miss?'warn':'',sm.miss,'ยังไม่มา (กะเริ่มแล้ว)'],
     [absN?'bad':'',absN,'ขาดงาน'],
     ['',leaveN,'ลา / พักร้อน'],
+    [list.some(o=>o.onBreak&&now-o.r.bs>BRK()*6e4)?'warn':'',list.filter(o=>o.onBreak).length,'กำลังพักทานข้าว'+(list.some(o=>o.onBreak&&now-o.r.bs>BRK()*6e4)?' · มีคนพักเกิน':'')],
     ['',dur(sm.avg),'ชม.ทำงานเฉลี่ย ('+sm.wN+' คนที่ออกแล้ว)']
   ].map(([c,n,l])=>`<div class="kpi ${c}"><div class="num">${n}</div><p>${l}</p></div>`).join('');
   renderHourGrid(list,now);renderPosType(b,list);renderTodo(b,k,list,now);
@@ -709,9 +729,9 @@ function renderMonitor(){
   const sumFor=(b,k)=>withDays(M.days,()=>{if(!M.days[b+'|'+k])S.days[b+'|'+k]={};return summarize(dayList(b,k,now))});
   const add=(A,x)=>{A.plan+=x.plan;A.show+=x.show;A.late+=x.late;A.abs+=x.abs;A.miss+=x.miss;A.out+=x.out;if(x.avg!=null){A.wSum+=x.avg*x.wN;A.wN+=x.wN}for(const p in x.byPos){const t=A.byPos[p]||(A.byPos[p]={plan:0,show:0});t.plan+=x.byPos[p].plan;t.show+=x.byPos[p].show}return A};
   const zero=()=>({out:0,plan:0,show:0,late:0,abs:0,miss:0,wSum:0,wN:0,byPos:{}});
-  const perBr=brs.map(b=>({b,x:sumFor(b,M.k)}));const tot=perBr.reduce((A,r)=>add(A,r.x),zero());
+  const perBr=brs.map(b=>({b,x:sumFor(b,M.k)}));const live=M.k===today?brs.flatMap(b=>withDays(M.days,()=>dayList(b,M.k,now)).filter(o=>o.in&&!o.out).map(o=>({...o,b}))):[];const brkN=live.filter(o=>o.onBreak).length;const tot=perBr.reduce((A,r)=>add(A,r.x),zero());
   const avg=A=>A.wN?A.wSum/A.wN:null;
-  $('mKpis').innerHTML=[['hl',tot.show+'<span style="font-size:.45em"> / '+tot.plan+'</span>','คนทำงานวันนี้ / ตามแผน'],['',tot.out+'<span style="font-size:.45em"> / '+tot.show+'</span>','ออกงานแล้ว (สะสม)'],['',dur(avg(tot)),'ชม.ทำงานเฉลี่ยต่อคน'],[tot.abs?'bad':'',tot.abs,'ขาดงาน / ลา'],[tot.miss?'bad':'',tot.miss,'ยังไม่มา (กะเริ่มแล้ว)'],[tot.late?'bad':'',tot.late,'มาสาย']].map(([c,n,l])=>`<div class="kpi ${c}"><div class="num">${n}</div><p>${l}</p></div>`).join('');
+  $('mKpis').innerHTML=[['hl',tot.show+'<span style="font-size:.45em"> / '+tot.plan+'</span>','คนทำงานวันนี้ / ตามแผน'],['',tot.out+'<span style="font-size:.45em"> / '+tot.show+'</span>','ออกงานแล้ว (สะสม)'],['',dur(avg(tot)),'ชม.ทำงานเฉลี่ยต่อคน'],[tot.abs?'bad':'',tot.abs,'ขาดงาน / ลา'],[tot.miss?'bad':'',tot.miss,'ยังไม่มา (กะเริ่มแล้ว)'],[tot.late?'bad':'',tot.late,'มาสาย'],['',live.length,'อยู่ในงานตอนนี้'],[live.some(o=>o.onBreak&&now-o.r.bs>BRK()*6e4)?'bad':'',brkN,'กำลังพักทานข้าว']].map(([c,n,l])=>`<div class="kpi ${c}"><div class="num">${n}</div><p>${l}</p></div>`).join('');
   const star=new Set(POSL().filter(p=>String(p.kw).trim()==='*').map(p=>p.name));const PS=POS().filter(p=>!star.has(p)||(tot.byPos[p]&&(tot.byPos[p].plan||tot.byPos[p].show)));
   $('mBranchBox').hidden=brs.length<2&&S.role!=='admin';
   $('mBrSub').textContent=thDate(M.k)+' · Show/Plan แยกตามตำแหน่ง · กดชื่อสาขาเพื่อเปิด Back-office ของสาขานั้น';
@@ -719,6 +739,7 @@ function renderMonitor(){
   $('mBranches').innerHTML='<thead><tr><th>สาขา</th><th class="n">มา/แผน</th><th>% มา</th><th class="n">ขาด</th><th class="n">สาย</th><th class="n">ชม.เฉลี่ย</th>'+PS.map(p=>`<th class="n">${esc(p)}</th>`).join('')+'</tr></thead><tbody>'+
     perBr.map(({b,x})=>`<tr><td>${S.role==='admin'?`<a href="#office" data-br="${esc(b)}">${esc(brName(b))}</a>`:esc(brName(b))}</td><td class="n">${x.show}/${x.plan}</td><td><div class="bars"><i style="width:${Math.min(100,pc(x.show,x.plan))*0.8}px"></i><span>${pc(x.show,x.plan)}%</span></div></td><td class="n ${x.abs?'diff':''}">${x.abs}</td><td class="n">${x.late}</td><td class="n">${dur(x.avg)}</td>${PS.map(p=>`<td class="n">${(x.byPos[p]||{}).show||0}/${(x.byPos[p]||{}).plan||0}</td>`).join('')}</tr>`).join('')+
     `<tr><td><b>รวม</b></td><td class="n"><b>${tot.show}/${tot.plan}</b></td><td>${pc(tot.show,tot.plan)}%</td><td class="n"><b>${tot.abs}</b></td><td class="n">${tot.late}</td><td class="n">${dur(avg(tot))}</td>${PS.map(p=>`<td class="n">${(tot.byPos[p]||{}).show||0}/${(tot.byPos[p]||{}).plan||0}</td>`).join('')}</tr></tbody>`;
+  renderLiveTbl(live,brs.length>1,now,M.k===today);
   const [y,mm]=M.m.split('-').map(Number),nd=new Date(y,mm,0).getDate();const rowsD=[];
   for(let i=1;i<=nd;i++){const k=M.m+'-'+pad(i);if(k>today)break;rowsD.push({k,x:brs.reduce((A,b)=>add(A,sumFor(b,k)),zero())})}
   $('mDaySub').textContent=(M.scope==='*'?'ทุกสาขา':brName(M.scope))+' · '+TH_MON[mm-1]+' '+(y+543)+' · จำนวนคนที่มาทำงานแยกตามตำแหน่ง';
@@ -727,6 +748,20 @@ function renderMonitor(){
     rowsD.reverse().map(({k,x})=>`<tr${k===M.k?' style="background:var(--soft)"':''}><td>${esc(shortDate(k))}</td><td><div class="bars"><i style="width:${x.show/mx*160}px"></i><span>${x.show} / ${x.plan}</span></div></td><td class="n ${x.abs?'diff':''}">${x.abs}</td><td class="n">${x.late}</td><td class="n">${dur(avg(x))}</td>${PS.map(p=>`<td class="n">${(x.byPos[p]||{}).show||0}</td>`).join('')}</tr>`).join('')+'</tbody>';
 }
 
+function renderLiveTbl(live,multi,now,isToday){
+  $('mLiveBox').hidden=!isToday;if(!isToday)return;
+  const L=LEN()*36e5,rowsL=live.map(o=>{const en=o.en||(o.in+L);return {...o,en,left:en-now}}).sort((a,b)=>a.left-b.left);
+  const fh=ms=>{const m=Math.round(Math.abs(ms)/6e4);return Math.floor(m/60)+':'+pad(m%60)};
+  const otN=rowsL.filter(o=>o.left<0).length;
+  $('mLiveSub').textContent=rowsL.length+' คน · กำลังพัก '+rowsL.filter(o=>o.onBreak).length+' · เกินเวลากะ (OT) '+otN+' · อัปเดต '+hm(now)+' · เวลาจบกะ = เวลาเริ่มกะ + '+LEN()+' ชม. (คนที่ไม่มีกะ นับจากเวลาเข้า)';
+  $('mLive').innerHTML='<thead><tr>'+(multi?'<th>สาขา</th>':'')+'<th>ชื่อ</th><th>ตำแหน่ง</th><th>กะ</th><th class="n">เข้างาน</th><th>สถานะ</th><th class="n">เหลือเวลางาน</th><th class="n">OT เกิน</th></tr></thead><tbody>'+
+    (rowsL.map(o=>{const br=o.onBreak?o.r.bs+BRK()*6e4-now:null;
+      const st=o.onBreak?`<span class="tag ${br<0?'late':'miss'}">พัก ${br>=0?'เหลือ '+Math.ceil(br/6e4)+' น.':'เกิน '+Math.floor(-br/6e4)+' น.'}</span>`:(o.r.be?`<span class="tag ok">ทำงาน</span> <small class="note">พักแล้ว ${hm(o.r.bs)}–${hm(o.r.be)}</small>`:'<span class="tag ok">ทำงาน</span>');
+      const left=o.left>=0?`<b>${fh(o.left)}</b> ชม.`:'<span class="note">ครบกะแล้ว</span>';
+      const ot=o.left<0?`<b style="color:var(--red)">+${fh(o.left)}</b> ชม.`:'-';
+      return `<tr>${multi?`<td>${esc(brName(o.b))}</td>`:''}<td><b>${esc(o.s.nick)}</b> <small class="note">${esc(o.s.name||'')}</small></td><td>${esc(o.s.pos||o.pos)}</td><td>${o.h==null?'<span class="tag ex">นอกตาราง</span>':pad(o.h)+':00–'+pad((o.h+LEN())%24)+':00'}</td><td class="n">${hm(o.in)}</td><td>${st}</td><td class="n">${left}</td><td class="n">${ot}</td></tr>`}).join('')||`<tr><td colspan="${multi?8:7}" class="note">ยังไม่มีคนอยู่ในงาน</td></tr>`)+'</tbody>';
+}
+setInterval(()=>{if(S.role&&S.mon&&!$('monitor').hidden&&!document.hidden)renderMonitor()},30000);
 /* ---------- setup (HO) ---------- */
 function renderSetup(){
   if(S.role!=='admin')return;const c=C();
@@ -1006,7 +1041,27 @@ const getMe=()=>{try{return JSON.parse(localStorage.getItem('cfw-me')||'null')}c
 const setMe=m=>{try{m?localStorage.setItem('cfw-me',JSON.stringify(m)):localStorage.removeItem('cfw-me')}catch(e){}};
 const scB=h=>{$('scBody').innerHTML=h};
 const hmm=m=>m==null?'-':Math.floor(m/60)+':'+pad(m%60);
+const BRK=()=>+(C().brk||60);
+const mmss=ms=>{ms=Math.max(0,Math.round(ms/1000));const h=Math.floor(ms/3600),m=Math.floor(ms%3600/60),x=ms%60;return (h?h+':'+pad(m):m)+':'+pad(x)};
+const brkLeft=(bs,now)=>{const r=bs+BRK()*6e4-now;return r>=0?'เหลือ '+Math.ceil(r/6e4)+' นาที':'เกินเวลาพัก '+Math.floor(-r/6e4)+' นาที'};
+const brkSave=v=>{try{v?localStorage.setItem('cfw-brk',JSON.stringify(v)):localStorage.removeItem('cfw-brk')}catch(e){}};
+const brkGet=()=>{try{const v=JSON.parse(localStorage.getItem('cfw-brk')||'null');return v&&Date.now()-v.bs<4*36e5?v:null}catch(e){return null}};
+let brkT=0;
+function brkScreen(o){ // o:{nick,bs,be?,canEnd}
+  $('scTitle').textContent='พักทานข้าว';const end=o.bs+BRK()*6e4;
+  scB(`<div class="brkBox"><p class="note" style="margin:0">${esc(o.nick||'')} · เริ่มพัก ${hm(o.bs)} · กลับก่อน ${hm(end)}</p>
+  <div class="brkRing"><div class="brkCd" id="brkCd">--:--</div><div class="note" id="brkLb">เวลาพักที่เหลือ</div></div>
+  <div class="brkBar"><i id="brkBar"></i></div></div>
+  ${o.canEnd?'<button class="pri sGo" id="scBe">กลับจากพัก</button>':'<div class="res info" style="font-size:16px">กลับมาแล้ว สแกน QR ที่หน้าประตูอีกครั้ง แล้วกด "กลับจากพัก"</div>'}
+  <p class="note" id="scMsg" style="margin:0;color:var(--red)"></p>`);
+  const tick=()=>{const el=$('brkCd');if(!el){clearInterval(brkT);return}const r=end-Date.now();el.textContent=r>=0?mmss(r):'+'+mmss(-r);el.classList.toggle('over',r<0);$('brkLb').textContent=r>=0?'เวลาพักที่เหลือ':'เกินเวลาพักแล้ว';$('brkBar').style.width=Math.max(0,Math.min(100,r/(BRK()*6e4)*100))+'%'};
+  clearInterval(brkT);tick();brkT=setInterval(tick,1000);
+  if($('scBe'))$('scBe').onclick=async()=>{$('scBe').disabled=true;try{const r=await call({op:'self',b:SC.b,t:SC.t,emp:o.emp,act:'be'});brkSave(null);clearInterval(brkT);brkBack(r)}catch(e){if(e.code==='qr'){$('scMsg').textContent='QR หมดอายุ สแกน QR ที่หน้าประตูใหม่ แล้วกดอีกครั้ง';$('scBe').disabled=false;return}$('scMsg').textContent=e.message;$('scBe').disabled=false}};
+}
+function brkBack(r){const over=Math.round((r.be-r.bs)/6e4)-BRK();$('scTitle').textContent='กลับจากพักแล้ว';
+  scB(`<div class="okTick ${over>0?'late':''}">${over>0?'!':'✓'}</div><div class="sBig">${hm(r.t)}</div><p class="center" style="font-size:20px;margin:0">กลับจากพัก · พัก ${Math.round((r.be-r.bs)/6e4)} นาที${over>0?' (เกิน '+over+' นาที)':''}</p><p class="center note" style="margin:0">${esc(r.me.nick)} · ${esc(r.me.pos)}</p>`)}
 function scErr(e){
+  if(e.code==='qr'){const v=brkGet();if(v&&!$('brkCd'))return brkScreen({...v,canEnd:false})}
   if(e.code==='qr'){$('scTitle').textContent='QR หมดอายุ';scB(`<div class="okTick late">!</div><p class="center" style="font-size:20px">${esc(e.message)}</p><p class="center note">QR ที่หน้าประตูเปลี่ยนทุก 30 วินาที สแกนจากจอจริงเท่านั้น</p>`);return}
   if(e.code==='reg'){setMe(null);return scLoad()}
   scB(`<div class="res late">${esc(e.message)}</div><button id="scRetry">ลองใหม่</button>`);$('scRetry').onclick=scLoad;
@@ -1040,19 +1095,24 @@ function scReg(j){
 }
 function scReady(j){
   const me=j.me,n=j.next,L=n.len||LEN();
+  if(n.act==='out'&&n.bs&&!n.be){brkSave({emp:me.emp,nick:me.nick,bs:n.bs});return brkScreen({emp:me.emp,nick:me.nick,bs:n.bs,canEnd:true})}
+  {const v=brkGet();if(v&&v.emp===me.emp&&(n.act!=='out'||n.be))brkSave(null)}
   $('scTitle').textContent=n.act==='out'?'ออกงาน':'เข้างาน';
   const sh=n.h==null?'ไม่มีกะในตารางวันนี้':'กะ '+pad(n.h)+':00–'+pad((n.h+L)%24)+':00';
   const worked=n.act==='out'&&n.in?' · ทำงานมาแล้ว '+hmm(Math.round((Date.now()-n.in)/6e4))+' ชม.':'';
   scB(`<div><h2 style="font-size:28px">สวัสดี ${esc(me.nick||me.emp)}</h2><p class="note" style="margin:4px 0 0">${esc(me.pos)} · ${esc(me.type)} · ${esc(me.emp)}<br>${esc(sh)}${n.act==='out'?'<br>เข้างาน '+hm(n.in)+esc(worked):''}</p></div>
   <div class="sBig" id="scClock">${hm(Date.now())}</div><p class="center note" style="margin:0">ระบบใช้เวลาจากเซิร์ฟเวอร์</p>
   ${n.act==='done'?`<div class="res info">วันนี้ลงเวลาครบแล้ว เข้า ${hm(n.in)} ออก ${hm(n.out)}</div>`:`<button class="pri sGo ${n.act==='out'?'out':''}" id="scGo">${n.act==='out'?'ออกงาน':'เข้างาน'}</button>`}
+  ${n.act==='out'&&!n.bs?`<button class="sBrk" id="scBs">🍚 พักทานข้าว (${BRK()} นาที)</button>`:''}${n.act==='out'&&n.bs&&n.be?`<p class="center note" style="margin:0">พักแล้ว ${hm(n.bs)}–${hm(n.be)}</p>`:''}
   <p class="note" id="scMsg" style="margin:0;color:var(--red)"></p>
   <div class="row"><button id="scHist" style="flex:1">ของฉัน</button><button id="scNot" style="flex:1">ไม่ใช่ฉัน</button></div>`);
+  if($('scBs'))$('scBs').onclick=async()=>{$('scBs').disabled=true;try{const r=await call({op:'self',b:SC.b,t:SC.t,emp:me.emp,act:'bs'});brkSave({emp:me.emp,nick:me.nick,bs:r.bs});brkScreen({emp:me.emp,nick:me.nick,bs:r.bs,canEnd:true})}catch(e){if(e.code)return scErr(e);$('scMsg').textContent=e.message;$('scBs').disabled=false}};
   $('scHist').onclick=()=>scHist(j);
   $('scNot').onclick=()=>{setMe(null);SC.type='ประจำ';scReg(j)};
   if($('scGo'))$('scGo').onclick=async()=>{$('scGo').disabled=true;try{const r=await call({op:'self',b:SC.b,t:SC.t,emp:me.emp});scDone(r)}catch(e){if(e.code)return scErr(e);$('scMsg').textContent=e.message;$('scGo').disabled=false}};
 }
 function scDone(r,isNew){
+  if(r.act==='out')brkSave(null);
   const late=r.act==='in'&&r.late>0;$('scTitle').textContent=r.act==='in'?'เข้างานแล้ว':'ออกงานแล้ว';
   const msg=r.act==='in'?(r.h==null?'เข้างาน · ไม่มีกะในตาราง (แจ้งหัวหน้า)':late?'เข้างาน · สาย '+r.late+' นาที':'เข้างาน · ตรงเวลา'):'ออกงาน · ทำงาน '+hmm(r.worked)+' ชม.';
   scB(`<div class="okTick ${late?'late':''}">${late?'!':'✓'}</div><div class="sBig">${hm(r.t)}</div><p class="center" style="font-size:20px;margin:0">${esc(msg)}</p>
