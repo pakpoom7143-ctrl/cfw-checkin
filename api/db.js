@@ -178,7 +178,8 @@ export default async function handler(req, res) {
         : { out: now, viaOut: 'qr', ...(s.r && s.r.bs && !s.r.be ? { be: now } : {}) };
       await merge(`b/${br}/att/${s.k}`, { date: s.k, m: s.k.slice(0, 7), branch: br, rows: { [emp]: rec } });
       const late = s.act === 'in' && s.h != null ? Math.round((now - sStart(s.k, s.h)) / 6e4) : null;
-      const worked = s.act === 'out' ? Math.round((now - s.r.in) / 6e4) : null;
+      const bk = s.r && s.r.bs ? Math.max(0, (s.r.be || now) - s.r.bs) : 0;
+      const worked = s.act === 'out' ? Math.round(Math.max(0, now - s.r.in - bk) / 6e4) : null;
       return res.json({ ok: true, emp, me, act: s.act, t: now, h: s.h, len: s.len, late: late != null && late > s.grace ? late : 0, worked, branch: base.branch });
     }
     const u = await auth(String(req.headers['x-access-code'] || ''));

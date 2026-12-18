@@ -510,10 +510,13 @@ async function writeRec(b,k,id,patch){try{await call({op:'merge',path:P.att(b,k)
 function banner(t){$('banner').textContent=t}
 
 /* ---------- status ---------- */
+/* break time is not part of the 9 working hours */
+const brkMs=(r,now)=>{if(!r||!r.bs)return 0;const e=r.be||r.out||now||Date.now();return Math.max(0,e-r.bs)};
+const workMin=(r,now)=>r&&r.in?Math.min(Math.max(0,((r.out||now||Date.now())-r.in-brkMs(r,now))/6e4),20*60):null;
 function statusOf(b,s,k,now){
   const code=codeOf(b,s.id,k),h=startOf(code),r=rows(b,k)[s.id]||{};
   const o={s,code,h,g:groupOf(h),r,in:r.in,out:r.out,pos:posGroup(s.pos),onBreak:!!(r.in&&!r.out&&r.bs&&!r.be)};
-  if(r.in&&r.out)o.work=Math.min(Math.max(0,(r.out-r.in)/6e4),20*60);
+  if(r.in&&r.out)o.work=workMin(r);
   if(h==null){
     if(r.in){o.g=groupOf(new Date(r.in).getHours());o.tag=['ex','นอกตาราง'];o.unplanned=true}
     else if(/^(V|S|ลา)/i.test(String(code).trim())){o.off=true;o.leave=true;o.tag=['wait',/^V/i.test(code)?'พักร้อน':'ลา']}
@@ -525,7 +528,7 @@ function statusOf(b,s,k,now){
   if(r.in){
     o.late=Math.max(0,Math.round((r.in-o.st)/6e4));
     if(r.in-o.st>g){o.isLate=true;o.tag=['late','สาย '+o.late+' นาที']}else o.tag=['ok','ตรงเวลา'];
-    if(r.out&&r.out<o.en-5*6e4)o.early=Math.round((o.en-r.out)/6e4);
+    if(r.out&&r.out<o.en+brkMs(r)-5*6e4)o.early=Math.round((o.en+brkMs(r)-r.out)/6e4);
   }else if(r.abs&&r.abs.reason){o.isAbs=now>o.st+g;o.leave=LEAVE.has(r.abs.reason);o.tag=[o.leave?'wait':'abs',r.abs.reason]}
   else if(now<=o.st+g)o.tag=['wait','รอเข้างาน'];
   else if(now<o.en){o.missing=true;o.tag=['miss','ยังไม่มา · เลย '+Math.round((now-o.st)/6e4)+' นาที']}
@@ -750,10 +753,10 @@ function renderMonitor(){
 
 function renderLiveTbl(live,multi,now,isToday){
   $('mLiveBox').hidden=!isToday;if(!isToday)return;
-  const L=LEN()*36e5,rowsL=live.map(o=>{const en=o.en||(o.in+L);return {...o,en,left:en-now}}).sort((a,b)=>a.left-b.left);
+  const L=LEN()*36e5,rowsL=live.map(o=>{const bm=brkMs(o.r,now),en=(o.en||(o.in+L))+bm;return {...o,en,bm,left:en-now}}).sort((a,b)=>a.left-b.left);
   const fh=ms=>{const m=Math.round(Math.abs(ms)/6e4);return Math.floor(m/60)+':'+pad(m%60)};
   const otN=rowsL.filter(o=>o.left<0).length;
-  $('mLiveSub').textContent=rowsL.length+' คน · กำลังพัก '+rowsL.filter(o=>o.onBreak).length+' · เกินเวลากะ (OT) '+otN+' · อัปเดต '+hm(now)+' · เวลาจบกะ = เวลาเริ่มกะ + '+LEN()+' ชม. (คนที่ไม่มีกะ นับจากเวลาเข้า)';
+  $('mLiveSub').textContent=rowsL.length+' คน · กำลังพัก '+rowsL.filter(o=>o.onBreak).length+' · เกินเวลากะ (OT) '+otN+' · อัปเดต '+hm(now)+' · เวลาจบกะ = เวลาเริ่มกะ + '+LEN()+' ชม. + เวลาพัก (เวลาพักไม่นับรวมในชั่วโมงทำงาน · คนที่ไม่มีกะ นับจากเวลาเข้า)';
   $('mLive').innerHTML='<thead><tr>'+(multi?'<th>สาขา</th>':'')+'<th>ชื่อ</th><th>ตำแหน่ง</th><th>กะ</th><th class="n">เข้างาน</th><th>สถานะ</th><th class="n">เหลือเวลางาน</th><th class="n">OT เกิน</th></tr></thead><tbody>'+
     (rowsL.map(o=>{const br=o.onBreak?o.r.bs+BRK()*6e4-now:null;
       const st=o.onBreak?`<span class="tag ${br<0?'late':'miss'}">พัก ${br>=0?'เหลือ '+Math.ceil(br/6e4)+' น.':'เกิน '+Math.floor(-br/6e4)+' น.'}</span>`:(o.r.be?`<span class="tag ok">ทำงาน</span> <small class="note">พักแล้ว ${hm(o.r.bs)}–${hm(o.r.be)}</small>`:'<span class="tag ok">ทำงาน</span>');
@@ -968,7 +971,7 @@ async function loadReport(){
     withDays(days,()=>{for(const b of brs)for(let k=f;k<=t;k=addDays(k,1)){if(!days[b+'|'+k])S.days[b+'|'+k]={};
       for(const o of dayList(b,k,now)){const st=repStatus(o,now);if(!st)continue;const r=o.r||{};
         rows.push({b,br:brName(b),k,id:o.s.id,nick:o.s.nick,name:o.s.name,pos:o.s.pos||'',grp:o.pos,type:typeOf(b,o),code:o.code||'',
-          shift:o.h!=null?pad(o.h)+':00–'+pad((o.h+LEN())%24)+':00':'',in:r.in||null,out:r.out||null,work:r.in&&r.out?Math.round(Math.min(Math.max(0,(r.out-r.in)/6e4),20*60)):null,
+          shift:o.h!=null?pad(o.h)+':00–'+pad((o.h+LEN())%24)+':00':'',in:r.in||null,out:r.out||null,work:r.in&&r.out?Math.round(workMin(r)):null,
           late:st==='late'?o.late:0,early:o.early||0,st,reason:(r.abs||{}).reason||'',note:[r.note,(r.abs||{}).note].filter(Boolean).join(' / '),via:r.via||''})}}});
     R.rows=rows;R.f=f;R.t=t;R.scope=scope;$('rMsg').textContent='อัปเดต '+hm(Date.now())+' · '+rows.length+' แถว';renderReport();
   }catch(e){$('rMsg').textContent='โหลดไม่สำเร็จ: '+e.message}
@@ -1099,7 +1102,7 @@ function scReady(j){
   {const v=brkGet();if(v&&v.emp===me.emp&&(n.act!=='out'||n.be))brkSave(null)}
   $('scTitle').textContent=n.act==='out'?'ออกงาน':'เข้างาน';
   const sh=n.h==null?'ไม่มีกะในตารางวันนี้':'กะ '+pad(n.h)+':00–'+pad((n.h+L)%24)+':00';
-  const worked=n.act==='out'&&n.in?' · ทำงานมาแล้ว '+hmm(Math.round((Date.now()-n.in)/6e4))+' ชม.':'';
+  const worked=n.act==='out'&&n.in?' · ทำงานมาแล้ว '+hmm(Math.round(workMin({in:n.in,bs:n.bs,be:n.be})))+' ชม.':'';
   scB(`<div><h2 style="font-size:28px">สวัสดี ${esc(me.nick||me.emp)}</h2><p class="note" style="margin:4px 0 0">${esc(me.pos)} · ${esc(me.type)} · ${esc(me.emp)}<br>${esc(sh)}${n.act==='out'?'<br>เข้างาน '+hm(n.in)+esc(worked):''}</p></div>
   <div class="sBig" id="scClock">${hm(Date.now())}</div><p class="center note" style="margin:0">ระบบใช้เวลาจากเซิร์ฟเวอร์</p>
   ${n.act==='done'?`<div class="res info">วันนี้ลงเวลาครบแล้ว เข้า ${hm(n.in)} ออก ${hm(n.out)}</div>`:`<button class="pri sGo ${n.act==='out'?'out':''}" id="scGo">${n.act==='out'?'ออกงาน':'เข้างาน'}</button>`}
