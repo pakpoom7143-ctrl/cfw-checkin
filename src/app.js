@@ -117,17 +117,17 @@ function pick(id){
   let body=`<p class="hint">${esc(s.pos)} · ${esc(s.id)}</p><h2 class="who">${esc(s.nick)} <span style="font-size:.5em;font-weight:400">${esc(s.name)}</span></h2><p>${esc(sh)}</p>`;
   if(d.act==='done')body+=`<div class="res info">ลงเวลาครบแล้ว เข้า ${hm(d.r.in)} ออก ${hm(d.r.out)}</div><button id="bCancel">ปิด</button>`;
   else{const rr=d.act==='out'?(rows(b,d.k)[id]||{}):{},onB=rr.bs&&!rr.be;
-    if(onB)body+=`<div class="res info">กำลังพักตั้งแต่ ${hm(rr.bs)} · ${brkLeft(rr.bs,now)}</div><button class="big brk" id="bBrk" data-a="be">กลับจากพัก ${hm(now)}</button>`;
+    if(onB)body+=kBrkRing(rr.bs)+`<button class="big brk" id="bBrk" data-a="be">กลับจากพัก ${hm(now)}</button>`;
     body+=`<button class="big ${d.act==='out'?'out':''}${onB?' small':''}" id="bAct">${d.act==='in'?'เข้างาน':'ออกงาน'} ${hm(now)}</button>`;
     if(d.act==='out'&&!rr.bs)body+=`<button class="brk2" id="bBrk" data-a="bs">🍚 พักทานข้าว (${BRK()} นาที)</button>`;
     else if(rr.be)body+=`<p class="hint">พักแล้ว ${hm(rr.bs)}–${hm(rr.be)}</p>`;
     body+=`<button id="bCancel">ไม่ใช่ฉัน</button>`}
-  showPick(body);
+  showPick(body);if($('kBrkCd'))kBrkTick(d.act==='out'?(rows(b,d.k)[id]||{}).bs:0);
   $('bCancel').onclick=resetPick;
   if($('bBrk'))$('bBrk').onclick=async()=>{const bt=$('bBrk'),a=bt.dataset.a;bt.disabled=true;let res;
     try{res=await call({op:'punch',branch:b,k:d.k,emp:id,act:a})}catch(e){showPick(`<h2 class="who">${esc(s.nick)}</h2><div class="res late">${esc(e.message)}</div>`);clearTimeout(S.clear);S.clear=setTimeout(resetPick,6000);return}
     const msg=a==='bs'?'เริ่มพัก '+hm(res.t)+' · กลับก่อน '+hm(res.t+BRK()*6e4):'กลับจากพัก '+hm(res.t);
-    showPick(`<h2 class="who">${esc(s.nick)}</h2><div class="res ${a==='bs'?'info':'ok'}">${esc(msg)}</div>`);S.recent.unshift({n:s.nick,m:msg});S.recent=S.recent.slice(0,8);renderRecent();refreshDay(b,d.k);clearTimeout(S.clear);S.clear=setTimeout(resetPick,5000)};
+    showPick(`<h2 class="who">${esc(s.nick)}</h2>`+(a==='bs'?kBrkRing(res.t)+'<p class="hint">กลับมาแล้ว แตะชื่อตัวเองอีกครั้ง แล้วกด "กลับจากพัก" · หรือดูเวลาที่เหลือบนมือถือ (สแกน QR)</p>':`<div class="res ok">${esc(msg)}</div>`));if(a==='bs')kBrkTick(res.t);S.recent.unshift({n:s.nick,m:msg});S.recent=S.recent.slice(0,8);renderRecent();refreshDay(b,d.k);clearTimeout(S.clear);S.clear=setTimeout(resetPick,a==='bs'?12000:5000)};
   if($('bAct'))$('bAct').onclick=async()=>{
     const btn=$('bAct');btn.disabled=true;const dd=decide(id,Date.now());let geo=null;
     const br=curBranch();
@@ -143,6 +143,10 @@ function pick(id){
   clearTimeout(S.clear);S.clear=setTimeout(resetPick,20000);
 }
 function showPick(h){$('pick').innerHTML=h}
+/* kiosk: big lunch-break countdown */
+let kBrkT=0;
+function kBrkRing(bs){const end=bs+BRK()*6e4;return `<div class="brkBox" style="margin:8px 0"><p class="note" style="margin:0">เริ่มพัก ${hm(bs)} · กลับก่อน ${hm(end)}</p><div class="brkRing"><div class="brkCd" id="kBrkCd">--:--</div><div class="note" id="kBrkLb">เวลาพักที่เหลือ</div></div><div class="brkBar"><i id="kBrkBar"></i></div></div>`}
+function kBrkTick(bs){const end=bs+BRK()*6e4;const t=()=>{const el=$('kBrkCd');if(!el){clearInterval(kBrkT);return}const r=end-Date.now();el.textContent=r>=0?mmss(r):'+'+mmss(-r);el.classList.toggle('over',r<0);$('kBrkLb').textContent=r>=0?'เวลาพักที่เหลือ':'เกินเวลาพักแล้ว';$('kBrkBar').style.width=Math.max(0,Math.min(100,r/(BRK()*6e4)*100))+'%'};clearInterval(kBrkT);t();kBrkT=setInterval(t,1000)}
 function resetPick(){showPick('<p class="hint">หรือแตะชื่อตัวเองด้านล่าง เพื่อลงเวลาเข้า/ออกงาน</p>');const q=$('q');q.value='';if(location.hash==='#kiosk')q.focus();renderKiosk()}
 function renderRecent(){$('recent').innerHTML=S.recent.map(x=>`<li><b>${esc(x.n)}</b><span>${esc(x.m)}</span></li>`).join('')||'<li class="hint">ยังไม่มี</li>'}
 function findStaff(q){q=q.trim();if(!q)return null;const a=staffOf(S.branch);return a.find(s=>s.id===q)||a.find(s=>s.nick===q)||null}
@@ -597,7 +601,7 @@ const setMe=m=>{try{m?localStorage.setItem('cfw-me',JSON.stringify(m)):localStor
 const scB=h=>{$('scBody').innerHTML=h};
 const hmm=m=>m==null?'-':Math.floor(m/60)+':'+pad(m%60);
 const BRK=()=>+(C().brk||60);
-const mmss=ms=>{ms=Math.max(0,Math.round(ms/1000));const h=Math.floor(ms/3600),m=Math.floor(ms%3600/60),x=ms%60;return (h?h+':'+pad(m):m)+':'+pad(x)};
+const mmss=ms=>{ms=Math.max(0,Math.round(ms/1000));const m=Math.floor(ms/60),x=ms%60;return pad(m)+":"+pad(x)};
 const brkLeft=(bs,now)=>{const r=bs+BRK()*6e4-now;return r>=0?'เหลือ '+Math.ceil(r/6e4)+' นาที':'เกินเวลาพัก '+Math.floor(-r/6e4)+' นาที'};
 const brkSave=v=>{try{v?localStorage.setItem('cfw-brk',JSON.stringify(v)):localStorage.removeItem('cfw-brk')}catch(e){}};
 const brkGet=()=>{try{const v=JSON.parse(localStorage.getItem('cfw-brk')||'null');return v&&Date.now()-v.bs<4*36e5?v:null}catch(e){return null}};
