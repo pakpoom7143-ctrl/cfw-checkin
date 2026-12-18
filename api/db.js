@@ -232,7 +232,8 @@ export default async function handler(req, res) {
       const conf = list.find(x => x.id === br);
       if (!conf) return res.status(400).json({ error: 'ไม่พบสาขานี้ในระบบ' });
       let geo = null;
-      if (conf.geo && conf.lat != null && conf.lng != null) {
+      // พักทานข้าว/กลับจากพัก ไม่ต้องตรวจ GPS (เช็คอินผ่านการตรวจแล้ว)
+      if (conf.geo && conf.lat != null && conf.lng != null && (act === 'in' || act === 'out')) {
         const g = b.geo || {};
         if (typeof g.lat !== 'number' || typeof g.lng !== 'number') return res.status(400).json({ error: 'ต้องเปิดตำแหน่ง (GPS) ก่อนลงเวลา', code: 'geo' });
         const d = distM(conf.lat, conf.lng, g.lat, g.lng), acc = Math.min(Number(g.acc) || 0, 150);
