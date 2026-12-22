@@ -50,7 +50,8 @@ main{max-width:1240px;margin:0 auto;padding:0 16px 48px}
 .tile{min-height:68px;text-align:left;border:1px solid #0c0c0c33;background:#ffffffcc;color:#0c0c0c;padding:8px 10px;display:flex;flex-direction:column;justify-content:center;line-height:1.2}
 .tile b{font-size:17px}.tile i{font-style:normal;font-size:13px;color:#444}
 .tile.in{background:var(--blue);color:#fff;border-color:var(--blue)}.tile.in i{color:#fff}
-.tile.out{opacity:.5}
+.tile.out{opacity:.5}.tile.dly{border-left:5px solid var(--orange,#f0640f)}
+#dReg[hidden],#dGrpL[hidden]{display:none}
 .hint{font-size:14px;color:var(--mute)}
 .kL .hint{color:inherit;opacity:.75}
 .card{border:1px solid var(--line);border-radius:16px;padding:20px}
@@ -460,6 +461,9 @@ table.rv{border-collapse:collapse;font-size:13px;color:#0c0c0c;background:#fff;w
 
 <dialog id="dlg"><form method="dialog" id="dlgF">
   <h3 id="dlgT"></h3><p class="note" id="dlgS"></p>
+  <div id="dReg"><div class="row"><label>ชื่อ-นามสกุล<input id="dName" maxlength="60"></label><label>ชื่อเล่น<input id="dNick" maxlength="60"></label></div>
+  <div class="row" style="margin:10px 0"><label>ตำแหน่ง<select id="dPos"></select></label><label>ประเภท<select id="dType"></select></label></div></div>
+  <div class="row" id="dGrpL" style="margin-bottom:10px"><label>แสดงในกะ<select id="dGrp"></select></label></div>
   <div class="row"><label>เวลาเข้า<input type="time" id="dIn"></label><label>เวลาออก<input type="time" id="dOut"></label></div>
   <div class="row" style="margin-top:10px"><label>หมายเหตุ<input id="dNote" placeholder="เช่น ลืมสแกน"></label></div>
   <div class="row" style="margin-top:16px;justify-content:flex-end"><button value="cancel">ยกเลิก</button><button id="dSave" value="save" class="pri">บันทึก</button></div>

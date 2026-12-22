@@ -43,19 +43,28 @@ const rosterFor=(b,k)=>S.rosters[b+'|'+k.slice(0,7)]||null;
 // เก็บตารางจากฐานข้อมูล: __at = เวลาบันทึกล่าสุด ใช้ถามเซิร์ฟเวอร์ว่ามีของใหม่กว่าไหม
 function putRoster(b,m,data){const a=normStaff(data.staff,m);a.__db=1;a.__at=+data.at||0;a.__fix=data.fix||null;a.__links=data.links||null;a.__t=Date.now();S.rosters[b+'|'+m]=a;return a}
 async function loadRoster(b,m){const c=S.rosters[b+'|'+m];try{const j=await call({op:'get',path:P.roster(b,m),...(c&&c.__db&&!(Date.now()-c.__t>6e5&&c.some(s=>String(s.id).startsWith('X-')))?{at:c.__at}:{})});if(j.same)return false;if(j.exists&&Array.isArray(j.data.staff)){putRoster(b,m,j.data);return true}}catch(e){}return false}
-async function loadPeople(b){try{const j=await call({op:'get',path:'b/'+b+'/people'});S.people[b]=j.exists?(j.data.list||{}):{}}catch(e){}}
+async function loadPeople(b){try{const j=await call({op:'get',path:'b/'+b+'/people'});S.people[b]=j.exists?(j.data.list||{}):{};PPL_AT[b]=Date.now();return true}catch(e){return false}}
+// คนที่เพิ่งลงชื่อผ่านมือถือ หรือหัวหน้าเพิ่งแก้ข้อมูล: โหลดทะเบียนใหม่ทุก 1 นาที และทันที (ห่างกันอย่างน้อย 5 วิ) เมื่อเจอรหัสที่ไม่รู้จัก
+const PPL_AT={};
+async function freshPeople(b,k){const age=Date.now()-(PPL_AT[b]||0),known=new Set(staffOf(b).map(s=>s.id)),unknown=Object.keys(rows(b,k)).some(id=>!known.has(id));
+  if(age>6e4||(unknown&&age>5e3)){PPL_AT[b]=Date.now();if(await loadPeople(b)&&b===S.branch)renderLive()}}
 const TYPES=['ประจำ','สัญญา','รายวัน'];
 const typeOf=(b,o)=>(o.r&&o.r.type)||((S.people[b]||{})[o.s.id]||{}).type||(String(o.s.id).startsWith('D-')?'รายวัน':'ประจำ');
+const isDaily=(b,o)=>typeOf(b,o)==='รายวัน';
 const LEAVE=new Set(['ลาป่วย','ลากิจ','พักร้อน']);
 const codeOf=(b,id,k)=>{const r=rosterFor(b,k);if(!r)return '';const s=r.find(x=>x.id===id);return s?(s.d[+k.slice(8)-1]||''):''};
 const staffOf=b=>{const m=new Map();for(const [id,p] of Object.entries(S.people[b]||{}))m.set(id,{id,name:p.name||'',nick:p.nick||id,pos:p.pos||''});for(const kk of Object.keys(S.rosters).sort())if(kk.startsWith(b+'|'))for(const s of S.rosters[kk])m.set(s.id,s);
   const named=new Set([...m.values()].filter(s=>!String(s.id).startsWith('X-')).map(s=>nameKey(s.name)).filter(Boolean));return [...m.values()].filter(s=>!(String(s.id).startsWith('X-')&&named.has(nameKey(s.name))))};
-const staffById=(b,id)=>staffOf(b).find(s=>s.id===id);
+const staffById=(b,id)=>staffOf(b).find(s=>s.id===id)||regRow(b,id);
+// เพิ่งลงชื่อผ่านมือถือ ทะเบียนในหน้านี้ยังไม่อัปเดต: ใช้ข้อมูลที่กรอกจากแถวลงเวลาไปก่อน
+const regRow=(b,id)=>{for(const kk of Object.keys(S.days))if(kk.startsWith(b+'|')){const r=((S.days[kk]||{}).rows||{})[id];if(r&&(r.nick||r.name))return{id,name:r.name||'',nick:r.nick||id,pos:r.pos||''}}};
+// คนที่ลงชื่อเองและไม่อยู่ในตารางกะเดือนไหนเลย (เช่น รายวัน) แก้ชื่อ/ตำแหน่งในทะเบียนได้
+const selfReg=(b,id)=>!Object.keys(S.rosters).some(kk=>kk.startsWith(b+'|')&&S.rosters[kk].some(s=>s.id===id));
 const shiftStart=(k,h)=>{const d=parseKey(k);d.setHours(h,0,0,0);return d.getTime()};
 const rows=(b,k)=>((S.days[b+'|'+k]||{}).rows)||{};
 
 function watch(b,k){const kk=b+'|'+k;if(S.subs[kk])return;let fails=0;
-  const tick=()=>{if(document.hidden)return;call({op:'get',path:P.att(b,k)}).then(j=>{if(fails>=2)banner('');fails=0;S.days[kk]=j.exists?j.data:{};renderLive()}).catch(e=>{if(e.status===401)return logout();if(++fails>=2)banner('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ ข้อมูลอาจไม่อัปเดต ('+e.message+')')})};
+  const tick=()=>{if(document.hidden)return;call({op:'get',path:P.att(b,k)}).then(j=>{if(fails>=2)banner('');fails=0;S.days[kk]=j.exists?j.data:{};renderLive();if(b===S.branch)freshPeople(b,k)}).catch(e=>{if(e.status===401)return logout();if(++fails>=2)banner('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ ข้อมูลอาจไม่อัปเดต ('+e.message+')')})};
   tick();const t=setInterval(tick,10000);S.subs[kk]={stop:()=>clearInterval(t),tick}}
 function prune(){if(!S.branch)return;const b=S.branch,t=key(new Date());const keep=new Set([t,addDays(t,-1),S.day,addDays(S.day,-1)].map(k=>b+'|'+k));
   for(const kk of Object.keys(S.subs))if(!keep.has(kk)){S.subs[kk].stop();delete S.subs[kk]}
@@ -74,7 +83,7 @@ function statusOf(b,s,k,now){
   const o={s,code,h,g:groupOf(h),r,in:r.in,out:r.out,pos:posGroup(s.pos),onBreak:!!(r.in&&!r.out&&r.bs&&!r.be)};
   if(r.in&&r.out)o.work=workMin(r);
   if(h==null){
-    if(r.in){o.g=groupOf(new Date(r.in).getHours());o.tag=['ex','นอกตาราง'];o.unplanned=true}
+    if(r.in){o.g=GROUPS().some(g=>g.id===r.grp)?r.grp:groupOf(new Date(r.in).getHours());o.daily=isDaily(b,o);o.tag=['ex',o.daily?'รายวัน':'นอกตาราง'];o.unplanned=true}
     else if(/^(V|S(?!F)|ลา)/i.test(String(code).trim())){o.off=true;o.leave=true;o.tag=['wait',/^V/i.test(code)?'พักร้อน':'ลา']}
     else{o.off=true;o.tag=['wait',code||'ไม่มีกะ']}
     return o;
@@ -112,13 +121,16 @@ function decide(id,now){
   const th=startOf(codeOf(b,id,t)),tst=th==null?null:shiftStart(t,th);
   for(const k of [t,y]){const r=rows(b,k)[id];if(r&&r.in&&!r.out){const h=startOf(codeOf(b,id,k));const en=h==null?r.in+L*36e5:shiftStart(k,h)+L*36e5;if(now<en+3*36e5&&(k===t||tst==null||now<tst-2*36e5))return{act:'out',k,h}}}
   for(const k of [t,y]){const h=startOf(codeOf(b,id,k));if(h==null)continue;const st=shiftStart(k,h);if(now>=st-4*36e5&&now<=st+L*36e5){const r=rows(b,k)[id];if(r&&r.in&&r.out)return{act:'done',k,h,r};return{act:'in',k,h}}}
+  // ไม่มีกะในตาราง (รายวัน): ลงครบแล้ว และยังไม่พ้นช่วงกะของรอบนั้น = จบแล้ว ไม่ให้เปิดรอบใหม่
+  for(const k of [t,y]){const r=rows(b,k)[id];if(r&&r.in&&r.out&&startOf(codeOf(b,id,k))==null&&(k===t||(tst==null&&now<=r.in+L*36e5)))return{act:'done',k,h:null,r}}
   return{act:'in',k:t,h:null};
 }
+const grpAt=(r,t)=>gName(GROUPS().some(g=>g.id===(r||{}).grp)?r.grp:groupOf(new Date((r&&r.in)||t).getHours()));
 function pick(id){
   const b=S.branch,s=staffById(b,id);if(!s){showPick(`<div class="res late">ไม่พบรหัส/ชื่อ “${esc(id)}”</div>`);return}
-  const now=Date.now(),d=decide(id,now),L=LEN();
-  const sh=d.h==null?'ไม่มีกะในตารางวันนี้':'กะ '+pad(d.h)+':00–'+pad((d.h+L)%24)+':00'+(d.k!==key(new Date(now))?' (กะของเมื่อวาน)':'');
-  let body=`<button class="kMonB" id="bMon">📅 ดูตารางกะทั้งเดือน</button><p class="hint">${esc(s.pos)} · ${esc(s.id)}</p><h2 class="who">${esc(s.nick)} <span style="font-size:.5em;font-weight:400">${esc(s.name)}</span></h2><p>${esc(sh)}</p>`;
+  const now=Date.now(),d=decide(id,now),L=LEN(),day1=isDaily(b,{s,r:rows(b,d.k)[id]});
+  const sh=d.h==null?(day1?'พนักงานรายวัน · '+grpAt(rows(b,d.k)[id],now)+' (ตามเวลาเข้างาน)':'ไม่มีกะในตารางวันนี้'):'กะ '+pad(d.h)+':00–'+pad((d.h+L)%24)+':00'+(d.k!==key(new Date(now))?' (กะของเมื่อวาน)':'');
+  let body=`${day1&&d.h==null?'':'<button class="kMonB" id="bMon">📅 ดูตารางกะทั้งเดือน</button>'}<p class="hint">${esc(s.pos)} · ${esc(s.id)}</p><h2 class="who">${esc(s.nick)} <span style="font-size:.5em;font-weight:400">${esc(s.name)}</span></h2><p>${esc(sh)}</p>`;
   if(d.act==='done')body+=`<div class="res info">ลงเวลาครบแล้ว เข้า ${hm(d.r.in)} ออก ${hm(d.r.out)}</div><button id="bCancel">ปิด</button>`;
   else{const rr=d.act==='out'?(rows(b,d.k)[id]||{}):{},onB=rr.bs&&!rr.be;
     if(onB)body+=kBrkRing(rr.bs)+`<button class="big brk" id="bBrk" data-a="be">กลับจากพัก ${hm(now)}</button>`;
@@ -127,7 +139,7 @@ function pick(id){
     else if(rr.be)body+=`<p class="hint">พักแล้ว ${hm(rr.bs)}–${hm(rr.be)}</p>`;
     body+=`<button id="bCancel">ไม่ใช่ฉัน</button>`}
   showPick(body);if($('kBrkCd'))kBrkTick(d.act==='out'?(rows(b,d.k)[id]||{}).bs:0);
-  $('bCancel').onclick=resetPick;$('bMon').onclick=()=>kMonth(id,d.k.slice(0,7));
+  $('bCancel').onclick=resetPick;if($('bMon'))$('bMon').onclick=()=>kMonth(id,d.k.slice(0,7));
   if($('bBrk'))$('bBrk').onclick=async()=>{const bt=$('bBrk'),a=bt.dataset.a;bt.disabled=true;let res;
     try{res=await call({op:'punch',branch:b,k:d.k,emp:id,act:a})}catch(e){showPick(`<h2 class="who">${esc(s.nick)}</h2><div class="res late">${esc(e.message)}</div>`);clearTimeout(S.clear);S.clear=setTimeout(resetPick,6000);return}
     const msg=a==='bs'?'เริ่มพัก '+hm(res.t)+' · กลับก่อน '+hm(res.t+BRK()*6e4):'กลับจากพัก '+hm(res.t);
@@ -138,7 +150,7 @@ function pick(id){
     if(br&&br.geo){btn.textContent='กำลังตรวจตำแหน่ง…';try{geo=await getGeo()}catch(e){showPick('<div class="res late">'+esc(e.message)+'</div>');return}}
     let res;try{res=await call({op:'punch',branch:b,k:dd.k,emp:id,act:dd.act,geo})}catch(e){showPick(`<h2 class="who">${esc(s.nick)}</h2><div class="res late">${esc(e.message)}</div>`);refreshDay(b,dd.k);clearTimeout(S.clear);S.clear=setTimeout(resetPick,6000);return}
     const t=res.t;let msg,cls='ok';
-    if(dd.act==='in'){const late=dd.h==null?0:Math.round((t-shiftStart(dd.k,dd.h))/6e4);if(dd.h==null){msg='เข้างาน '+hm(t)+' · ไม่มีกะในตาราง แจ้งหัวหน้า';cls='info'}else if(late>(+C().grace||0)){msg='เข้างาน '+hm(t)+' · สาย '+late+' นาที';cls='late'}else msg='เข้างาน '+hm(t)+' · ตรงเวลา'}
+    if(dd.act==='in'){const late=dd.h==null?0:Math.round((t-shiftStart(dd.k,dd.h))/6e4);if(dd.h==null&&day1){msg='เข้างาน '+hm(t)+' · '+grpAt(null,t)}else if(dd.h==null){msg='เข้างาน '+hm(t)+' · ไม่มีกะในตาราง แจ้งหัวหน้า';cls='info'}else if(late>(+C().grace||0)){msg='เข้างาน '+hm(t)+' · สาย '+late+' นาที';cls='late'}else msg='เข้างาน '+hm(t)+' · ตรงเวลา'}
     else msg='ออกงาน '+hm(t)+' · ขอบคุณครับ/ค่ะ';
     showPick(`<h2 class="who">${esc(s.nick)}</h2><div class="res ${cls}">${esc(msg)}</div>`);
     S.recent.unshift({n:s.nick,m:msg});S.recent=S.recent.slice(0,8);renderRecent();refreshDay(b,dd.k);
@@ -201,12 +213,12 @@ function renderKiosk(){
   $('doorPos').classList.toggle('many',PR.length>7);
   $('doorPos').innerHTML=PR.map(x=>`<div><span>${esc(x.n)}</span><b class="${x.a<x.p?'lo':'ok'}">${x.a}/${x.p}</b></div>`).join('')+`<div class="tot"><span>Total</span><b class="${TA<TP?'lo':'ok'}">${TA}/${TP}</b></div>`;
   const q=$('q').value.trim().toLowerCase();
-  let list=all?dayList(S.branch,k,now.getTime()).filter(o=>o.plan||o.in):shiftList(S.branch,k,g,night,now.getTime());const nPlan=list.filter(o=>o.plan).length,nEx=list.length-nPlan;
+  let list=all?dayList(S.branch,k,now.getTime()).filter(o=>o.plan||o.in):shiftList(S.branch,k,g,night,now.getTime());const nPlan=list.filter(o=>o.plan).length,nDay=list.filter(o=>o.daily).length,nEx=list.length-nPlan-nDay;
   if(q)list=staffOf(S.branch).filter(s=>s.nick.toLowerCase().includes(q)||s.id.toLowerCase().includes(q)||s.name.toLowerCase().includes(q)).map(s=>{const kk=decide(s.id,now.getTime()).k;return {...statusOf(S.branch,s,kk,now.getTime()),k:kk}});
   list.sort((a,b)=>(a.h??99)-(b.h??99)||a.s.nick.localeCompare(b.s.nick,'th'));
   const fit=t=>{const n=String(t).length;return n>22?'fs3':n>14?'fs2':''};
-  $('tiles').innerHTML=list.map(o=>`<button class="tile ${o.out?'out':o.in?'in':''}" data-id="${esc(o.s.id)}" title="${esc(o.s.name+' · '+o.s.pos)}"><b class="${fit(o.s.nick)}">${esc(o.s.nick)}</b><i class="${fit(o.s.pos)}">${esc(o.s.pos||o.pos)}</i><i>${o.h!=null?'กะ '+pad(o.h)+':00–'+pad((o.h+LEN())%24)+':00'+(q&&o.k!==key(now)?' (เมื่อวาน)':''):o.in?'นอกตาราง':esc(o.code||'ไม่มีกะ')}</i>${o.in?`<i>เข้า ${hm(o.in)}${o.out?' · ออก '+hm(o.out):''}${o.isLate?' · สาย '+o.late+' น.':''}</i>`:''}</button>`).join('');
-  $('tileHead').textContent=q?'ผลค้นหา “'+$('q').value.trim()+'”':(k!==key(now)?'กะดึกเมื่อคืน · ':'')+'ตารางกะ'+thDate(k)+' · '+(all?'ทุกกะ':(gg?gg.name:''))+' · '+nPlan+' คน'+(nEx?' + นอกตาราง '+nEx:'');
+  $('tiles').innerHTML=list.map(o=>`<button class="tile ${o.out?'out':o.in?'in':''}${o.daily?' dly':''}" data-id="${esc(o.s.id)}" title="${esc(o.s.name+' · '+o.s.pos)}"><b class="${fit(o.s.nick)}">${esc(o.s.nick)}</b><i class="${fit(o.s.pos)}">${esc(o.s.pos||o.pos)}</i>${o.daily?`<i>${esc(o.s.name&&o.s.name!==o.s.nick?o.s.name+' · ':'')}${esc(o.s.id)}</i>`:''}<i>${o.h!=null?'กะ '+pad(o.h)+':00–'+pad((o.h+LEN())%24)+':00'+(q&&o.k!==key(now)?' (เมื่อวาน)':''):o.daily?'รายวัน · '+esc(gName(o.g)):o.in?'นอกตาราง':esc(o.code||'ไม่มีกะ')}</i>${o.in?`<i>เข้า ${hm(o.in)}${o.out?' · ออก '+hm(o.out):''}${o.isLate?' · สาย '+o.late+' น.':''}${o.onBreak?' · กำลังพัก':''}</i>`:''}</button>`).join('');
+  $('tileHead').textContent=q?'ผลค้นหา “'+$('q').value.trim()+'”':(k!==key(now)?'กะดึกเมื่อคืน · ':'')+'ตารางกะ'+thDate(k)+' · '+(all?'ทุกกะ':(gg?gg.name:''))+' · '+nPlan+' คน'+(nDay?' + รายวัน '+nDay:'')+(nEx?' + นอกตาราง '+nEx:'');
   $('tileHint').textContent=q?'ค้นจากพนักงานทั้งหมดของสาขา':(list.length?(k!==key(now)?'รายชื่อนี้คือกะที่เริ่มเมื่อคืน ไม่ใช่กะของวันนี้ · ':'')+'สีน้ำเงิน = เข้างานแล้ว · สีจาง = ออกงานแล้ว':'ไม่มีพนักงานในกะนี้ หรือยังไม่ได้อัปโหลดตารางกะของเดือนนี้');
   const nt=q?[]:(rosterFor(S.branch,k)||[]).map(s=>[s.nick,s.d[+k.slice(8)-1]||'']).filter(([,c])=>c&&startOf(c)==null&&!/^(F|C|SF|V|S|ลา)$/.test(c));
   if(nt.length)$('tileHint').textContent+=' · รหัสกะที่ไม่ระบุเวลา จึงไม่อยู่ในแท็บกะ: '+nt.slice(0,8).map(([n,c])=>n+' ('+c+')').join(', ')+(nt.length>8?' …':'');
@@ -237,7 +249,7 @@ function renderTodo(b,k,list,now){
   for(const o of list.filter(o=>o.missing))T.push({o,k,why:o.tag[1],sel:true});
   const forgot=(L,kk)=>L.filter(o=>o.in&&!o.out&&now>(o.plan?o.en:o.in+LEN()*36e5)+36e5).forEach(o=>T.push({o,k:kk,why:'ลืมออกงาน'+(kk!==k?' ('+shortDate(kk)+')':'')+' · เข้า '+hm(o.in),edit:true}));
   forgot(list,k);if(k===key(new Date()))forgot(dayList(b,addDays(k,-1),now),addDays(k,-1));
-  for(const o of list.filter(o=>o.unplanned))T.push({o,k,why:'นอกตาราง · เข้า '+hm(o.in)+' · '+typeOf(b,o),edit:true});
+  for(const o of list.filter(o=>o.unplanned))T.push({o,k,why:(o.daily?'รายวัน · '+gName(o.g):'นอกตาราง · '+typeOf(b,o))+' · เข้า '+hm(o.in),edit:true});
   $('todoN').textContent=T.length;
   $('todo').innerHTML=T.map(x=>`<div><span><b>${esc(x.o.s.nick)}</b> · ${esc(x.o.pos)}<small>${esc(x.why)}</small></span>${x.sel?`<select data-abs="${esc(x.o.s.id)}" aria-label="เหตุผล">${REASONS.map(r=>`<option ${((x.o.r.abs||{}).reason||'')===r?'selected':''} value="${esc(r)}">${r||'เลือกเหตุผล'}</option>`).join('')}</select>`:`<button data-edit="${esc(x.o.s.id)}" data-k="${esc(x.k)}">แก้เวลา</button>`}</div>`).join('')||'<p class="note">ไม่มีรายการ</p>';
 }
@@ -245,7 +257,7 @@ function renderTodo(b,k,list,now){
 /* ---------- office ---------- */
 function renderOffice(){
   if(!S.branch||S.role==='kiosk')return;
-  const ae=document.activeElement;if(ae&&ae.closest&&ae.closest('#office table'))return;
+  const ae=document.activeElement;if(ae&&ae.closest&&ae.matches('input,select')&&ae.closest('#office table'))return;
   const now=Date.now(),k=S.day,b=S.branch,fp=$('fPos').value,ft=$('fType').value;
   const list=dayList(b,k,now).filter(o=>(!fp||o.pos===fp)&&(!ft||typeOf(b,o)===ft)),sm=summarize(list);
   const pct=sm.plan?Math.round(list.filter(o=>o.plan&&o.in).length/sm.plan*100):0;
@@ -279,7 +291,7 @@ function renderOffice(){
   const L=list.filter(F[S.filter][1]).sort((a,b)=>(a.h??99)-(b.h??99)||a.s.nick.localeCompare(b.s.nick,'th'));
   $('listSub').textContent=brName(b)+' · '+thDate(k)+' · '+L.length+' คน';
   $('list').innerHTML='<thead><tr><th>#</th><th>ชื่อ</th><th>ตำแหน่ง</th><th>Shift</th><th>เวลาทำงาน</th><th>เข้า</th><th>ออก</th><th>ชม.จริง</th><th>สถานะ</th><th></th></tr></thead><tbody>'+
-    L.map((o,i)=>`<tr><td>${i+1}</td><td><b>${esc(o.s.nick)}</b> <span class="note">${esc(o.s.name)}</span></td><td>${esc(o.pos)}</td><td>${esc(o.g?gName(o.g).replace('กะ',''):'-')}</td><td>${o.h!=null?pad(o.h)+':00–'+pad((o.h+LEN())%24)+':00':esc(o.code||'-')}</td><td>${hm(o.in)}</td><td>${hm(o.out)}${o.early?' <span class="tag late">ก่อน '+o.early+' น.</span>':''}</td><td>${o.work!=null?dur(o.work):''}</td><td><span class="tag ${o.tag[0]}">${esc(o.tag[1])}</span>${o.r.note?' <span class="note">'+esc(o.r.note)+'</span>':''}</td><td><button data-edit="${esc(o.s.id)}">แก้เวลา</button></td></tr>`).join('')+'</tbody>';
+    L.map((o,i)=>`<tr><td>${i+1}</td><td><b>${esc(o.s.nick)}</b> <span class="note">${esc(o.s.name)}${o.daily?' · '+esc(o.s.id):''}</span></td><td>${esc(o.pos)}</td><td>${esc(o.g?gName(o.g).replace('กะ',''):'-')}</td><td>${o.h!=null?pad(o.h)+':00–'+pad((o.h+LEN())%24)+':00':esc(o.code||'-')}</td><td>${hm(o.in)}</td><td>${hm(o.out)}${o.early?' <span class="tag late">ก่อน '+o.early+' น.</span>':''}</td><td>${o.work!=null?dur(o.work):''}</td><td><span class="tag ${o.tag[0]}">${esc(o.tag[1])}</span>${o.r.note?' <span class="note">'+esc(o.r.note)+'</span>':''}</td><td><button data-edit="${esc(o.s.id)}">${o.daily?'แก้ไข':'แก้เวลา'}</button></td></tr>`).join('')+'</tbody>';
   const A=list.filter(o=>o.isAbs||o.missing);
   $('audit').innerHTML=A.length?'<thead><tr><th>ชื่อ</th><th>ตำแหน่ง</th><th>กะ</th><th>สถานะ</th><th>เหตุผล</th><th>หมายเหตุ</th></tr></thead><tbody>'+A.map(o=>`<tr><td><b>${esc(o.s.nick)}</b></td><td>${esc(o.pos)}</td><td>${pad(o.h)}:00</td><td><span class="tag ${o.tag[0]}">${esc(o.missing?o.tag[1]:'ไม่มาทำงาน')}</span></td><td><select data-abs="${esc(o.s.id)}">${REASONS.map(r=>`<option ${((o.r.abs||{}).reason||'')===r?'selected':''} value="${esc(r)}">${r||'— เลือก —'}</option>`).join('')}</select></td><td><input data-absn="${esc(o.s.id)}" value="${esc((o.r.abs||{}).note||'')}" placeholder="เช่น โทรแจ้ง 06:10"></td></tr>`).join('')+'</tbody>':'<tbody><tr><td class="note">ยังไม่มีคนขาดในวันนี้</td></tr></tbody>';
 }
@@ -310,6 +322,8 @@ async function loadMonitor(){
   const scope=S.role==='admin'?($('mBr').value||'*'):S.branch;
   $('mMsg').textContent='กำลังโหลด…';
   let days;try{days=await loadMonthData(scope,m)}catch(e){$('mMsg').textContent='โหลดไม่สำเร็จ: '+e.message;return}
+  const need=new Set();for(const [kk,d] of Object.entries(days))for(const [id,r] of Object.entries(d.rows||{}))if(id.startsWith('D-')&&!r.name)need.add(kk.split('|')[0]);
+  await Promise.all([...need].filter(b=>!S.people[b]).map(loadPeople)); // ชื่อพนักงานรายวันที่พิมพ์รหัสที่จอหน้าประตู
   if(scope==='*'||scope==='cfw')for(const kk of Object.keys(DEFAULT_ROSTER))if(!S.rosters[kk]||!S.rosters[kk].__db)S.rosters[kk]=DEFAULT_ROSTER[kk];
   S.mon={k,m,scope,days,at:Date.now()};$('mMsg').textContent='อัปเดต '+hm(Date.now());renderMonitor();
 }
@@ -349,7 +363,7 @@ function renderLiveTbl(live,multi,now,isToday){
       const st=o.onBreak?`<span class="tag ${br<0?'late':'miss'}">พัก ${br>=0?'เหลือ '+Math.ceil(br/6e4)+' น.':'เกิน '+Math.floor(-br/6e4)+' น.'}</span>`:(o.r.be?`<span class="tag ok">ทำงาน</span> <small class="note">พักแล้ว ${hm(o.r.bs)}–${hm(o.r.be)}</small>`:'<span class="tag ok">ทำงาน</span>');
       const left=o.left>=0?`<b>${fh(o.left)}</b> ชม.`:'<span class="note">ครบกะแล้ว</span>';
       const ot=o.left<0?`<b style="color:var(--red)">+${fh(o.left)}</b> ชม.`:'-';
-      return `<tr>${multi?`<td>${esc(brName(o.b))}</td>`:''}<td><b>${esc(o.s.nick)}</b> <small class="note">${esc(o.s.name||'')}</small></td><td>${esc(o.s.pos||o.pos)}</td><td>${o.h==null?'<span class="tag ex">นอกตาราง</span>':pad(o.h)+':00–'+pad((o.h+LEN())%24)+':00'}</td><td class="n">${hm(o.in)}</td><td>${st}</td><td class="n">${left}</td><td class="n">${ot}</td></tr>`}).join('')||`<tr><td colspan="${multi?8:7}" class="note">ยังไม่มีคนอยู่ในงาน</td></tr>`)+'</tbody>';
+      return `<tr>${multi?`<td>${esc(brName(o.b))}</td>`:''}<td><b>${esc(o.s.nick)}</b> <small class="note">${esc(o.s.name||'')}</small></td><td>${esc(o.s.pos||o.pos)}</td><td>${o.h==null?`<span class="tag ex">${o.daily?'รายวัน · '+esc(gName(o.g)):'นอกตาราง'}</span>`:pad(o.h)+':00–'+pad((o.h+LEN())%24)+':00'}</td><td class="n">${hm(o.in)}</td><td>${st}</td><td class="n">${left}</td><td class="n">${ot}</td></tr>`}).join('')||`<tr><td colspan="${multi?8:7}" class="note">ยังไม่มีคนอยู่ในงาน</td></tr>`)+'</tbody>';
 }
 setInterval(()=>{if(S.role&&S.mon&&!$('monitor').hidden&&!document.hidden)renderMonitor()},30000);
 /* ---------- setup (HO) ---------- */
@@ -407,11 +421,20 @@ function rosterInfo(){const b=S.branch;$('rosterInfo').textContent='ตารา
 let editId=null;
 let editK=null;
 function openEdit(id,kk){editId=id;editK=kk||S.day;const b=S.branch,s=staffById(b,id),k=editK,r=rows(b,k)[id]||{},h=startOf(codeOf(b,id,k));
-  $('dlgT').textContent=s?s.nick+' · '+s.name:id;$('dlgS').textContent=thDate(k)+(h!=null?' · กะ '+pad(h)+':00':' · ไม่มีกะในตาราง');$('dIn').value=hm(r.in);$('dOut').value=hm(r.out);$('dNote').value=r.note||'';$('dlg').showModal()}
+  $('dlgT').textContent=s?s.nick+' · '+s.name:id;$('dlgS').textContent=thDate(k)+(h!=null?' · กะ '+pad(h)+':00':' · ไม่มีกะในตาราง');
+  const reg=!!s&&selfReg(b,id),o={s:s||{id},r};$('dReg').hidden=!reg;$('dGrpL').hidden=h!=null;
+  if(reg){$('dName').value=s.name||'';$('dNick').value=s.nick===id?'':s.nick;$('dType').innerHTML=TYPES.map(t=>`<option>${t}</option>`).join('');$('dType').value=typeOf(b,o);
+    const PL=[...new Set([...POS(),s.pos].filter(Boolean))];$('dPos').innerHTML=PL.map(p=>`<option>${esc(p)}</option>`).join('');$('dPos').value=s.pos||PL[PL.length-1]}
+  $('dGrp').innerHTML='<option value="">ตามเวลาเข้างาน</option>'+GROUPS().map(g=>`<option value="${esc(g.id)}">${esc(g.name)}</option>`).join('');$('dGrp').value=GROUPS().some(g=>g.id===r.grp)?r.grp:'';
+  $('dIn').value=hm(r.in);$('dOut').value=hm(r.out);$('dNote').value=r.note||'';$('dlg').showModal()}
 $('dlgF').addEventListener('submit',e=>{if(e.submitter&&e.submitter.value!=='save')return;const b=S.branch,k=editK||S.day,h=startOf(codeOf(b,editId,k));
   const toT=(v,ref)=>{if(!v)return null;const [a,c]=v.split(':').map(Number);const d=parseKey(k);d.setHours(a,c,0,0);let t=d.getTime();if(ref!=null&&t<ref)t+=864e5;return t};
   const base=h!=null?shiftStart(k,h)-4*36e5:null;const tin=toT($('dIn').value,base);const tout=toT($('dOut').value,tin??base);
-  writeRec(b,k,editId,{in:tin,out:tout,note:$('dNote').value.trim(),via:'manual'}).catch(()=>{})});
+  const r=rows(b,k)[editId]||{},same=$('dIn').value===hm(r.in)&&$('dOut').value===hm(r.out); // แก้แค่ข้อมูล ไม่แตะเวลาเดิม
+  const patch={note:$('dNote').value.trim(),...(same?{}:{in:tin,out:tout,via:'manual'}),...(h==null&&(r.grp||'')!==$('dGrp').value?{grp:$('dGrp').value||null}:{})};
+  if($('dReg').hidden)return void writeRec(b,k,editId,patch).catch(()=>{});
+  const id=editId,name=$('dName').value.trim().slice(0,60),info={name,nick:$('dNick').value.trim().slice(0,60)||name.split(' ')[0]||id,pos:$('dPos').value,type:$('dType').value};
+  call({op:'merge',path:'b/'+b+'/people',data:{list:{[id]:info}}}).then(()=>{(S.people[b]=S.people[b]||{})[id]={...(S.people[b][id]||{}),...info};return writeRec(b,k,id,{...patch,...info})}).catch(e=>banner('บันทึกไม่สำเร็จ: '+e.message))});
 
 /* ---------- routing / roles ---------- */
 const VIEWS={kiosk:['kiosk'],office:['office'],monitor:['monitor'],shift:['shift'],report:['report'],setup:['setup']};
@@ -554,7 +577,7 @@ async function loadReport(){
     withDays(days,()=>{for(const b of brs)for(let k=f;k<=t;k=addDays(k,1)){if(!days[b+'|'+k])S.days[b+'|'+k]={};
       for(const o of dayList(b,k,now)){const st=repStatus(o,now);if(!st)continue;const r=o.r||{};
         rows.push({b,br:brName(b),k,id:o.s.id,nick:o.s.nick,name:o.s.name,pos:o.s.pos||'',grp:o.pos,type:typeOf(b,o),code:o.code||'',
-          shift:o.h!=null?pad(o.h)+':00–'+pad((o.h+LEN())%24)+':00':'',in:r.in||null,out:r.out||null,work:r.in&&r.out?Math.round(workMin(r)):null,
+          shift:o.h!=null?pad(o.h)+':00–'+pad((o.h+LEN())%24)+':00':o.daily?'รายวัน · '+gName(o.g):'',in:r.in||null,out:r.out||null,work:r.in&&r.out?Math.round(workMin(r)):null,
           late:st==='late'?o.late:0,early:o.early||0,st,reason:(r.abs||{}).reason||'',note:[r.note,(r.abs||{}).note].filter(Boolean).join(' / '),via:r.via||''})}}});
     R.rows=rows;R.f=f;R.t=t;R.scope=scope;$('rMsg').textContent='อัปเดต '+hm(Date.now())+' · '+rows.length+' แถว';renderReport();
   }catch(e){$('rMsg').textContent='โหลดไม่สำเร็จ: '+e.message}
@@ -684,7 +707,7 @@ function scReady(j){
   if(n.act==='out'&&n.bs&&!n.be){brkSave({emp:me.emp,nick:me.nick,bs:n.bs});return brkScreen({emp:me.emp,nick:me.nick,bs:n.bs,canEnd:true})}
   {const v=brkGet();if(v&&v.emp===me.emp&&(n.act!=='out'||n.be))brkSave(null)}
   $('scTitle').textContent=n.act==='out'?'ออกงาน':'เข้างาน';
-  const sh=n.h==null?'ไม่มีกะในตารางวันนี้':'กะ '+pad(n.h)+':00–'+pad((n.h+L)%24)+':00';
+  const sh=n.h==null?(me.type==='รายวัน'?'กะตามเวลาที่เข้างาน':'ไม่มีกะในตารางวันนี้'):'กะ '+pad(n.h)+':00–'+pad((n.h+L)%24)+':00';
   const worked=n.act==='out'&&n.in?' · ทำงานมาแล้ว '+hmm(Math.round(workMin({in:n.in,bs:n.bs,be:n.be})))+' ชม.':'';
   scB(`<div><h2 style="font-size:28px">สวัสดี ${esc(me.nick||me.emp)}</h2><p class="note" style="margin:4px 0 0">${esc(me.pos)} · ${esc(me.type)} · ${esc(me.emp)}<br>${esc(sh)}${n.act==='out'?'<br>เข้างาน '+hm(n.in)+esc(worked):''}</p></div>
   <div class="sBig" id="scClock">${hm(Date.now())}</div><p class="center note" style="margin:0">ระบบใช้เวลาจากเซิร์ฟเวอร์</p>
@@ -700,7 +723,7 @@ function scReady(j){
 function scDone(r,isNew){
   if(r.act==='out')brkSave(null);
   const late=r.act==='in'&&r.late>0;$('scTitle').textContent=r.act==='in'?'เข้างานแล้ว':'ออกงานแล้ว';
-  const msg=r.act==='in'?(r.h==null?'เข้างาน · ไม่มีกะในตาราง (แจ้งหัวหน้า)':late?'เข้างาน · สาย '+r.late+' นาที':'เข้างาน · ตรงเวลา'):'ออกงาน · ทำงาน '+hmm(r.worked)+' ชม.';
+  const msg=r.act==='in'?(r.h==null?(r.me.type==='รายวัน'?'เข้างาน · พนักงานรายวัน':'เข้างาน · ไม่มีกะในตาราง (แจ้งหัวหน้า)'):late?'เข้างาน · สาย '+r.late+' นาที':'เข้างาน · ตรงเวลา'):'ออกงาน · ทำงาน '+hmm(r.worked)+' ชม.';
   scB(`<div class="okTick ${late?'late':''}">${late?'!':'✓'}</div><div class="sBig">${hm(r.t)}</div><p class="center" style="font-size:20px;margin:0">${esc(msg)}</p>
   <p class="center note" style="margin:0">${esc(r.me.nick)} · ${esc(r.me.pos)} · ${esc(r.branch.name)}</p>
   ${isNew&&String(r.emp).startsWith('D-')?`<div class="tempCode"><span class="note">รหัสชั่วคราวของคุณ</span><b>${esc(r.emp)}</b><span class="note">ถ้าไม่มีมือถือ พิมพ์รหัสนี้ที่จอหน้าประตูได้</span></div>`:''}
