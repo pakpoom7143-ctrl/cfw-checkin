@@ -457,6 +457,11 @@ table.rv{border-collapse:collapse;font-size:13px;color:#0c0c0c;background:#fff;w
   <div class="scroll"><table class="stack" id="sBr"></table></div>
   <div class="row" style="margin-top:8px"><button id="sBrAdd">+ เพิ่มสาขา</button></div>
   <div class="row" style="margin-top:16px"><button class="pri" id="sBrSave">บันทึกสาขา</button><span class="note" id="sBrMsg"></span></div>
+
+  <h2>บันทึก log ลง Google Sheet</h2>
+  <p class="sub">คัดลอกสคริปต์ไปวางใน Google Sheet (ส่วนขยาย &gt; Apps Script) แล้วกดเรียกใช้ 1 ครั้ง จากนั้นชีตจะดึงข้อมูลเข้า พัก ออก ของทุกสาขาเองทุก 5 นาที · สคริปต์มีกุญแจอ่านข้อมูลพนักงาน ห้ามส่งต่อให้คนอื่น ถ้าหลุดให้กด "เปลี่ยนกุญแจ" แล้ววางสคริปต์ใหม่</p>
+  <div class="row"><button class="pri" id="sShCopy">คัดลอกสคริปต์</button><button id="sShNew">เปลี่ยนกุญแจ</button><span class="note" id="sShMsg"></span></div>
+  <textarea id="sShTxt" readonly hidden rows="8" style="width:100%;margin-top:10px;font:12px/1.5 monospace" aria-label="สคริปต์สำหรับ Google Sheet"></textarea>
 </main>
 
 <dialog id="dlg"><form method="dialog" id="dlgF">

@@ -392,6 +392,21 @@ async function saveBranches(){
   try{await call({op:'set',path:'g/branches',data:{list:L}});S.branches=L;fillBrSel();$('sBrMsg').textContent='บันทึกแล้ว '+L.length+' สาขา'}catch(e){$('sBrMsg').textContent='บันทึกไม่สำเร็จ: '+e.message}
 }
 
+// สคริปต์ Google Sheet: ใส่ที่อยู่เว็บและกุญแจให้พร้อมวาง (ลิงก์พรีวิวของ Vercel ใช้ระยะยาวไม่ได้ จึงชี้เว็บจริงเสมอ)
+async function sheetScript(renew){
+  const M=$('sShMsg'),T=$('sShTxt');
+  if(renew&&!confirm('เปลี่ยนกุญแจแล้ว ชีตที่ใช้สคริปต์เดิมจะหยุดอัปเดตจนกว่าจะวางสคริปต์ใหม่ ยืนยันไหม?'))return;
+  M.textContent='กำลังเตรียมสคริปต์…';
+  try{
+    const [j,r]=await Promise.all([call({op:'sheetkey',...(renew?{renew:true}:{})}),fetch('/sheet-log/Code.gs')]);if(!r.ok)throw new Error('โหลดสคริปต์ไม่ได้');
+    const site=location.hostname.endsWith('.vercel.app')?'https://cfw-checkin.vercel.app':location.origin;
+    T.value=(await r.text()).replace('__URL__',site).replace('__KEY__',j.key);
+    try{await navigator.clipboard.writeText(T.value);T.hidden=true;M.textContent='คัดลอกแล้ว นำไปวางใน Apps Script ได้เลย'}
+    catch(e){T.hidden=false;T.focus();T.select();M.textContent='กด Ctrl+C เพื่อคัดลอกข้อความในกล่องด้านล่าง'}
+  }catch(e){M.textContent='ไม่สำเร็จ: '+e.message}
+}
+$('sShCopy').onclick=()=>sheetScript(false);$('sShNew').onclick=()=>sheetScript(true);
+
 /* ---------- import / misc ---------- */
 /* ---------- แปลงตารางกะทุกแบบให้เป็นรูปแบบมาตรฐาน ---------- */
 // normCode, normPos, normId, normStaff, parseRows, dedupe, rosterErrors อยู่ใน lib/roster.js

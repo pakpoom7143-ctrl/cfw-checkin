@@ -125,6 +125,47 @@ async function history(br, emp, now, s) {
   });
 }
 
+// ---------- ส่ง log ให้ Google Sheet (สคริปต์ sheet-log/Code.gs มาดึงทุก 5 นาที) ----------
+// กุญแจอ่านอย่างเดียว เก็บที่ g/sheetlog ซึ่งไม่อยู่ใน PATH_RE หน้าเว็บจึงอ่านตรงไม่ได้
+const SHEET_PAGE = 30;
+const same = (a, b) => { const h = x => crypto.createHash('sha256').update(String(x)).digest(); return crypto.timingSafeEqual(h(a), h(b)); };
+const VIA = { qr: 'QR มือถือ', kiosk: 'จุดลงเวลา', sup: 'หัวหน้าสาขา', admin: 'HO', manual: 'แก้ไขด้วยมือ' };
+const p2 = n => String(n).padStart(2, '0');
+function sheetRow(emp, r, k, s, prof, len, grace) {
+  const code = s ? String(s.d[+k.slice(8) - 1] || '') : '', h = startOf(code), ab = r.abs || {}, st0 = h == null ? null : sStart(k, h);
+  const min = r.in && st0 != null ? Math.round((r.in - st0) / 6e4) : 0;
+  // เกณฑ์เดียวกับหน้า Report
+  const st = ab.reason === 'สลับกะ' || (r.in && st0 != null && Math.abs(r.in - st0) > 3 * 36e5) ? 'สลับกะ'
+    : !r.in ? ab.reason || '' : h == null ? 'นอกตาราง' : r.in - st0 > grace * 6e4 ? 'สาย' : 'ปกติ';
+  const bk = r.bs ? Math.max(0, (r.be || r.out || r.bs) - r.bs) : 0;
+  return {
+    e: emp, nick: (s && s.nick) || prof.nick || r.nick || '', name: (s && s.name) || prof.name || r.name || '', pos: (s && s.pos) || prof.pos || r.pos || '',
+    type: r.type || prof.type || (emp.startsWith('D-') ? 'รายวัน' : 'ประจำ'),
+    shift: h == null ? code : p2(h) + ':00-' + p2((h + len) % 24) + ':00',
+    in: r.in || null, bs: r.bs || null, be: r.be || null, out: r.out || null,
+    work: r.in && r.out ? Math.min(1200, Math.round(Math.max(0, r.out - r.in - bk) / 6e4)) : null,
+    late: st === 'สาย' ? min : 0, st, note: [st === ab.reason ? '' : ab.reason, r.note, ab.note].filter(Boolean).join(' / '),
+    via: VIA[r.via] || '', viaOut: r.via === 'manual' ? VIA.manual : VIA[r.viaOut] || '',
+  };
+}
+async function sheetLog(since) {
+  let q = 'kv?select=path,data,updated_at&path=like.b/*/att/*&order=updated_at.asc,path.asc&limit=' + SHEET_PAGE;
+  if (since) { const t = encodeURIComponent('"' + since.t + '"'); q += since.p ? `&or=(updated_at.gt.${t},and(updated_at.eq.${t},path.gt.${encodeURIComponent('"' + since.p + '"')}))` : '&updated_at=gte.' + encodeURIComponent(since.t); }
+  const [rows, st, brs] = await Promise.all([sb(q), getDoc('g/settings'), getDoc('g/branches')]);
+  const len = +((st || {}).len) || 9, grace = +((st || {}).grace ?? 5), names = {}, C = new Map();
+  for (const x of (brs || {}).list || []) names[x.id] = x.name || x.id;
+  const once = (k, f) => { if (!C.has(k)) C.set(k, f()); return C.get(k); };
+  const docs = await Promise.all((rows || []).map(async x => {
+    const [, br, , k] = x.path.split('/'), m = k.slice(0, 7);
+    await once('a' + br + m, () => aliasOf(br, m));
+    const [d, ro, ppl] = await Promise.all([fixAtt(x.path, x.data), once('r' + br + m, async () => new Map((await getRoster(br, m)).map(s => [s.id, s]))), once('p' + br, async () => ((await getDoc(`b/${br}/people`)) || {}).list || {})]);
+    const list = Object.entries((d || {}).rows || {}).filter(([, r]) => r && (r.in || r.bs || r.be || r.out || r.note || (r.abs || {}).reason));
+    return { b: br, name: names[br] || br, k, rows: list.map(([e, r]) => sheetRow(e, r, k, ro.get(e), ppl[e] || {}, len, grace)) };
+  }));
+  const last = rows && rows[rows.length - 1];
+  return { docs, next: last ? { t: last.updated_at, p: last.path } : null, more: (rows || []).length === SHEET_PAGE };
+}
+
 async function auth(code) {
   if (!code) return null;
   if (code === CODE) return { role: 'admin', branch: null };
@@ -213,6 +254,14 @@ export default async function handler(req, res) {
       const worked = s.act === 'out' ? Math.round(Math.max(0, now - s.r.in - bk) / 6e4) : null;
       return res.json({ ok: true, emp, me, act: s.act, t: now, h: s.h, len: s.len, late: late != null && late > s.grace ? late : 0, worked, branch: base.branch });
     }
+    // ---------- Google Sheet มาดึง log (ใช้กุญแจของตัวเอง ไม่ใช่รหัสเข้าเว็บ) ----------
+    if (b.op === 'sheetlog') {
+      const k = ((await getDoc('g/sheetlog')) || {}).key;
+      if (!k || !same(k, b.key || '')) return res.status(401).json({ error: 'กุญแจ Google Sheet ใช้ไม่ได้แล้ว คัดลอกสคริปต์ใหม่จากหน้า Setup' });
+      const s = b.since || null;
+      if (s && (!/^\d{4}-\d{2}-\d{2}T[\d:.]+(Z|[+-]\d{2}:\d{2})$/.test(s.t || '') || !/^[a-z0-9\/-]{0,60}$/.test(s.p || ''))) return res.status(400).json({ error: 'bad request' });
+      return res.json(await sheetLog(s));
+    }
     const u = await auth(String(req.headers['x-access-code'] || ''));
     if (!u) return res.status(401).json({ error: 'รหัสเข้าใช้ไม่ถูกต้อง' });
 
@@ -223,6 +272,12 @@ export default async function handler(req, res) {
         branches: u.role === 'admin' ? list : list.filter(x => x.id === u.branch).map(publicBranch) });
     }
 
+    if (b.op === 'sheetkey') {
+      if (u.role !== 'admin') return res.status(403).json({ error: 'ไม่มีสิทธิ์' });
+      let k = b.renew ? null : ((await getDoc('g/sheetlog')) || {}).key;
+      if (!k) { k = crypto.randomBytes(32).toString('base64url'); await setDoc('g/sheetlog', { key: k, at: Date.now() }); }
+      return res.json({ key: k });
+    }
     if (b.op === 'qr') {
       const br = String(b.branch || '');
       if (u.role !== 'admin' && br !== u.branch) return res.status(403).json({ error: 'ไม่มีสิทธิ์' });
