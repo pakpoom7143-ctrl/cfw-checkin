@@ -437,9 +437,9 @@ function applyCfg(){$('fPos').innerHTML='<option value="">ทุกตำแห�
 
 /* ---------- events ---------- */
 $('kShifts').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;S.kGroup=b.dataset.g===curGroup()?null:b.dataset.g;S.kGroupAt=Date.now();$('q').value='';renderKiosk()});
-/* door PC: picked another shift tab -> jump back to the shift of the current time after 3 minutes */
-const KG_BACK=3*60e3;let kgLast=null;
-setInterval(()=>{if(location.hash!=='#kiosk'||S.role==null)return;const now=Date.now(),cg=curGroup();
+/* door PC: picked another shift tab -> jump back to the shift of the current time within 60 seconds, all roles (59 s + the 1 s tick) */
+const KG_BACK=59e3;let kgLast=null;
+setInterval(()=>{if($('kiosk').hidden||S.role==null)return;const now=Date.now(),cg=curGroup();
   if(S.kGroup&&now-(S.kGroupAt||0)>=KG_BACK){S.kGroup=null;kgLast=cg;renderKiosk();return}
   if(!S.kGroup&&kgLast!==cg){kgLast=cg;renderKiosk();return}
   const el=$('kgBack');if(el){const l=Math.max(0,KG_BACK-(now-(S.kGroupAt||0)));el.textContent=S.kGroup?'กลับไปกะตามเวลาปัจจุบันใน '+Math.floor(l/60e3)+':'+pad(Math.floor(l%60e3/1000)):''}},1000);
