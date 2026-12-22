@@ -19,7 +19,7 @@ C=Alignment(horizontal='center',vertical='center');CW=Alignment(horizontal='cent
 N=60;R0=4;R1=R0+N-1               # แถวพนักงาน 4..63
 D0=8;D1=D0+30                     # คอลัมน์วันที่ H..AL (31 ช่องเสมอ)
 S0=D1+1                           # สรุปรายคน AM..
-SUMH=[('ทำงาน','W*'),('F','F'),('W','W*'),('C','C'),('V','V'),('S','S'),('ลา','ลา')]
+SUMH=[('ทำงาน','W*'),('F','F'),('W','W*'),('C','C'),('SF','SF'),('V','V'),('S','S'),('ลา','ลา')]
 S1=S0+len(SUMH)-1
 wb=Workbook();ws=wb.active;ws.title=f"{['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'][m-1]} {y+543}"
 ws.sheet_view.showGridLines=False;ws.sheet_view.zoomScale=90
@@ -80,6 +80,7 @@ def cf(formula,bg,fg,b=True):ws.conditional_formatting.add(DR,FormulaRule(formul
 cf(f'{a}="F"','FAD4D8','C00018')
 cf(f'LEFT({a},1)="W"',YEL,'5C4A00')
 cf(f'{a}="C"','D5F0DC','14713F')
+cf(f'{a}="SF"','FFD9B8','9A3F00')
 cf(f'{a}="V"','D6E8F8',BLUE)
 cf(f'OR({a}="S",{a}="ลา")','E9DDF7','5B2A86')
 cf(f'AND(ISNUMBER({a}),OR({a}>=17,{a}<=3))','FFFFFF','0B5CD5')
@@ -88,7 +89,7 @@ for fm,bg,fg in [(f'ISNUMBER(SEARCH("lead",E{R0}))','FFD9A8','8A3B00'),(f'OR(ISN
   ws.conditional_formatting.add(PR,FormulaRule(formula=[fm],fill=fill(bg),font=Font(color=fg,bold=True),stopIfTrue=True))
 # ---------- สรุปจำนวนคนต่อวัน ----------
 SH=[4,5,6,7,8,10,12,14,21]
-B0=R1+2;rows=[(f'กะ {h:02d} ({h:02d}.00–{(h+9)%24:02d}.00)',h) for h in SH]+[('กะเวลาอื่น',None),('รวมคนทำงาน','T'),('วันหยุด (F)','F'),('ทำงานวันหยุด (W)','W*'),('หยุดประเพณี (C)','C'),('พักร้อน (V)','V'),('ลาป่วย (S)','S'),('ลากิจ (ลา)','ลา')]
+B0=R1+2;rows=[(f'กะ {h:02d} ({h:02d}.00–{(h+9)%24:02d}.00)',h) for h in SH]+[('กะเวลาอื่น',None),('รวมคนทำงาน','T'),('วันหยุด (F)','F'),('ทำงานวันหยุด (W)','W*'),('หยุดประเพณี (C)','C'),('วันหยุดพิเศษ (SF)','SF'),('พักร้อน (V)','V'),('ลาป่วย (S)','S'),('ลากิจ (ลา)','ลา')]
 t=ws.cell(B0-1+0,4);ws.row_dimensions[B0-1].height=8
 hdr=ws.cell(B0,4,'สรุปจำนวนคนต่อวัน');ws.merge_cells(start_row=B0,start_column=4,end_row=B0,end_column=7)
 for c in range(4,8):x=ws.cell(B0,c);x.fill=fill(NAVY);x.font=F(bold=True,color='FFFFFF');x.alignment=C;x.border=BOX
@@ -121,7 +122,7 @@ for i,(t_,col,b) in enumerate(NT):
   ws.merge_cells(start_row=r,start_column=1,end_row=r+1,end_column=3)
 T0=B0+len(rows)+2
 box(T0,1,'ตัวย่อรหัสกะ',RED,w=7)
-LEG=[('5, 14, 21 …','เลขชั่วโมงเริ่มงาน (กะละ 9 ชม.)','FFFFFF',NAVY),('W / W5','Working Day ทำงานวันหยุด / นักขัตฯ','FFE000','5C4A00'),('F','Day Off วันหยุดประจำสัปดาห์','FAD4D8','C00018'),('C','วันหยุดประเพณีตามประกาศบริษัท','D5F0DC','14713F'),('V','พักร้อน','D6E8F8',BLUE),('S','ลาป่วย','E9DDF7','5B2A86'),('ลา','ลากิจ / ลาอื่น ๆ','E9DDF7','5B2A86')]
+LEG=[('5, 14, 21 …','เลขชั่วโมงเริ่มงาน (กะละ 9 ชม.)','FFFFFF',NAVY),('W / W5','Working Day ทำงานวันหยุด / นักขัตฯ','FFE000','5C4A00'),('F','Day Off วันหยุดประจำสัปดาห์','FAD4D8','C00018'),('C','วันหยุดประเพณีตามประกาศบริษัท','D5F0DC','14713F'),('SF','วันหยุดพิเศษ','FFD9B8','9A3F00'),('V','พักร้อน','D6E8F8',BLUE),('S','ลาป่วย','E9DDF7','5B2A86'),('ลา','ลากิจ / ลาอื่น ๆ','E9DDF7','5B2A86')]
 for i,(cd,tx,bg,fg) in enumerate(LEG,1):
   r=T0+i;box(r,1,cd,bg,fg,w=3);box(r,4,tx,'FFFFFF',NAVY,w=4,b=False,al=LV)
 box(T0,D0,'เวลาเข้า-ออกงานแต่ละกะ (กะละ 9 ชม.)',NAVY,w=29)
@@ -147,7 +148,7 @@ ws.print_options.horizontalCentered=True;ws.page_margins.left=ws.page_margins.ri
 ws.oddFooter.center.text='หน้า &P / &N';ws.oddFooter.right.text='&A'
 # ---------- รายการให้เลือก ----------
 ls=wb.create_sheet('_lists')
-codes=['4','5','6','7','8','9','10','11','12','14','15','21','W','W4','W5','W6','W7','W8','W10','W14','W21','F','C','V','S','ลา']
+codes=['4','5','6','7','8','9','10','11','12','14','15','21','W','W4','W5','W6','W7','W8','W10','W14','W21','F','C','SF','V','S','ลา']
 pos=['Staff 1 - Picker','Staff 2 - Lead Picker','Temporary-Picker','Staff 1 - Loader','Staff 2 - Lead Loader','Temporary-Picker (Loader)','Staff 1 - Admin Support','Admin Opt','Admin Deliver','Planner','Supervisor - Operation','Supervisor - Delivery','Supervisor - Support','Section Manager','FFM']
 for i,v in enumerate(codes,1):ls.cell(i,1,v)
 for i,v in enumerate(pos,1):ls.cell(i,2,v)
@@ -160,7 +161,7 @@ do=DataValidation(type='list',formula1='=_lists!$C$1:$C$7',allow_blank=True,show
 # ---------- วิธีกรอก ----------
 hw=wb.create_sheet('วิธีกรอก')
 hw.sheet_view.showGridLines=False
-steps=[('วิธีกรอกตารางกะ',''),('1','พิมพ์ชื่อสาขา และเลข Revise ที่หัวกระดาษ'),('2','กรอก 1 แถว ต่อ 1 คน เริ่มแถวที่ 4 (ลำดับขึ้นให้อัตโนมัติเมื่อใส่ชื่อ)'),('3','รหัส = รหัสพนักงาน 8 หลัก (พนักงานรายวันที่ยังไม่มีรหัส เว้นว่างได้)'),('4','ตำแหน่ง และ วันหยุด เลือกจากรายการในช่อง (คลิกช่องแล้วกดลูกศร)'),('5','ช่องวันที่ใส่รหัสกะ: เลขชั่วโมงเริ่มงาน เช่น 5, 14, 21 / W / F / C / V / S / ลา'),('6','สีของช่องและตัวเลขสรุปด้านขวา/ด้านล่าง ขึ้นให้อัตโนมัติ ห้ามพิมพ์ทับ'),('7','ห้ามแทรกหรือลบคอลัมน์ และห้ามแก้หัวตาราง แถวที่ 2–3'),('8','เพิ่มคนเกิน 60 คน: คลิกขวาที่เลขแถวในตาราง (ก่อนแถวสุดท้าย) แล้วเลือก Insert'),('9','บันทึกไฟล์ แล้วอัปโหลดในเว็บ หน้า Back-office > ตารางกะของสาขา หรือสร้างตรงในเมนู ตารางกะ')]
+steps=[('วิธีกรอกตารางกะ',''),('1','พิมพ์ชื่อสาขา และเลข Revise ที่หัวกระดาษ'),('2','กรอก 1 แถว ต่อ 1 คน เริ่มแถวที่ 4 (ลำดับขึ้นให้อัตโนมัติเมื่อใส่ชื่อ)'),('3','รหัส = รหัสพนักงาน 8 หลัก (พนักงานรายวันที่ยังไม่มีรหัส เว้นว่างได้)'),('4','ตำแหน่ง และ วันหยุด เลือกจากรายการในช่อง (คลิกช่องแล้วกดลูกศร)'),('5','ช่องวันที่ใส่รหัสกะ: เลขชั่วโมงเริ่มงาน เช่น 5, 14, 21 / W / F / C / SF / V / S / ลา'),('6','สีของช่องและตัวเลขสรุปด้านขวา/ด้านล่าง ขึ้นให้อัตโนมัติ ห้ามพิมพ์ทับ'),('7','ห้ามแทรกหรือลบคอลัมน์ และห้ามแก้หัวตาราง แถวที่ 2–3'),('8','เพิ่มคนเกิน 60 คน: คลิกขวาที่เลขแถวในตาราง (ก่อนแถวสุดท้าย) แล้วเลือก Insert'),('9','บันทึกไฟล์ แล้วอัปโหลดในเว็บ หน้า Back-office > ตารางกะของสาขา หรือสร้างตรงในเมนู ตารางกะ')]
 for i,(a,b) in enumerate(steps,1):
   x=hw.cell(i+1,2,a);y_=hw.cell(i+1,3,b)
   if i==1:

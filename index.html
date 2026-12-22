@@ -249,7 +249,7 @@ table.rv{border-collapse:collapse;font-size:13px;color:#0c0c0c;background:#fff;w
 .rv thead tr:first-child .hN,.rv thead tr:first-child .hW{font-size:10px}
 .rv td.l{text-align:left}.rv td.nm{text-align:left;min-width:170px}.rv td.no{color:#6b7280;font-size:11px}
 .rv td.c{font-weight:700;color:#001840;min-width:28px}.rv td.we{background:#fffbe0}.rv td.na{background:#d9dde2}
-.rv td.cF{background:#fad4d8;color:#c00018}.rv td.cW{background:#ffe000;color:#5c4a00}.rv td.cC{background:#d5f0dc;color:#14713f}.rv td.cV{background:#d6e8f8;color:#0068b3}.rv td.cS{background:#e9ddf7;color:#5b2a86}.rv td.cN{color:#0b5cd5}
+.rv td.cF{background:#fad4d8;color:#c00018}.rv td.cW{background:#ffe000;color:#5c4a00}.rv td.cC{background:#d5f0dc;color:#14713f}.rv td.cSF{background:#ffd9b8;color:#9a3f00}.rv td.cV{background:#d6e8f8;color:#0068b3}.rv td.cS{background:#e9ddf7;color:#5b2a86}.rv td.cN{color:#0b5cd5}
 .rv td.pLead{background:#ffd9a8;color:#8a3b00;font-weight:700}.rv td.pSup{background:#dce3ec;color:#001840;font-weight:700}.rv td.pTmp{color:#c00018;font-weight:700}.rv td.pLd{background:#d6e8f8;color:#0068b3;font-weight:700}.rv td.pPk{background:#ddf1d0;color:#2f6b12;font-weight:700}.rv td.pAd{background:#efe3fa;color:#5b2a86;font-weight:700}
 .rv td.sm{background:#eaf2fb;font-weight:700;color:#001840}
 .rv tbody tr:nth-child(even) td.l,.rv tbody tr:nth-child(even) td.nm,.rv tbody tr:nth-child(even) td.no{background:#f6f8fa}
@@ -373,7 +373,7 @@ table.rv{border-collapse:collapse;font-size:13px;color:#0c0c0c;background:#fff;w
     <p class="note" id="impPrev"></p>
     <div class="scroll"><table class="stack" id="impTbl" style="font-size:14px"></table></div>
     <div class="row" style="margin-top:10px"><button id="impBtn" class="pri">บันทึกตารางกะ</button><button id="impTpl">ดาวน์โหลด Template มาตรฐาน</button><span class="note" id="impMsg"></span></div>
-    <p class="note">รหัสกะ: ตัวเลข = ชั่วโมงเริ่มงาน (เช่น 5 = 05:00) · W5 = ทำงานวันหยุดกะ 5 · F = วันหยุด · C = หยุดประเพณี · V = พักร้อน · S/ลา = ลา</p>
+    <p class="note">รหัสกะ: ตัวเลข = ชั่วโมงเริ่มงาน (เช่น 5 = 05:00) · W5 = ทำงานวันหยุดกะ 5 · F = วันหยุด · C = หยุดประเพณี · SF = วันหยุดพิเศษ · V = พักร้อน · S/ลา = ลา</p>
     <p class="note" id="rosterInfo"></p>
   </details>
 </main>
@@ -415,7 +415,7 @@ table.rv{border-collapse:collapse;font-size:13px;color:#0c0c0c;background:#fff;w
   <datalist id="ePosL"></datalist>
   <div class="scroll" id="eWrap"><table class="eg" id="eGrid"></table></div>
   </section>
-  <p class="note">รหัสกะ: ตัวเลข = ชั่วโมงเริ่มงาน (เช่น 5 = 05:00) · W5 = ทำงานวันหยุดกะ 5 · F = วันหยุด · C = หยุดประเพณี · V = พักร้อน · S = ลาป่วย · ลา = ลากิจ · คนที่ไม่ระบุตำแหน่ง จะนับเป็น "อื่น ๆ"</p>
+  <p class="note">รหัสกะ: ตัวเลข = ชั่วโมงเริ่มงาน (เช่น 5 = 05:00) · W5 = ทำงานวันหยุดกะ 5 · F = วันหยุด · C = หยุดประเพณี · SF = วันหยุดพิเศษ · V = พักร้อน · S = ลาป่วย · ลา = ลากิจ · คนที่ไม่ระบุตำแหน่ง จะนับเป็น "อื่น ๆ"</p>
 </main>
 
 <main id="report" class="view" hidden>
@@ -467,12 +467,12 @@ table.rv{border-collapse:collapse;font-size:13px;color:#0c0c0c;background:#fff;w
 <script>
 {
 // ตัวอ่าน/จัดรูปแบบตารางกะ ใช้ร่วมกันทั้งหน้าเว็บ (src/build.py ฝังให้) และ api/db.js
-// รูปแบบมาตรฐาน: {id, name, nick, pos, d:[รหัสกะวันที่ 1..31]} · รหัสกะ: เลขชั่วโมง (5, 14) / W5 / F / C / V / S / ลา
+// รูปแบบมาตรฐาน: {id, name, nick, pos, d:[รหัสกะวันที่ 1..31]} · รหัสกะ: เลขชั่วโมง (5, 14) / W5 / F / C / SF / V / S / ลา
 function normCode(v){let x=String(v??'').trim().replace(/\s+/g,'');if(!x)return '';
   if(/^\d+(\.0+)?$/.test(x))return String(+x);
   let m=/^(\d{1,2})[:.]00$/.exec(x);if(m)return String(+m[1]);
   m=/^w(\d{1,2})$/i.exec(x);if(m)return 'W'+(+m[1]);
-  if(/^(f|off|หยุด|ห)$/i.test(x))return 'F';if(/^(c|ประเพณี)$/i.test(x))return 'C';if(/^(v|al|พักร้อน|พร)$/i.test(x))return 'V';if(/^(s|sl|ลาป่วย|ป)$/i.test(x))return 'S';if(/^(ลา|ลากิจ|pl|l)$/i.test(x))return 'ลา';
+  if(/^(f|off|หยุด|ห)$/i.test(x))return 'F';if(/^(c|ประเพณี)$/i.test(x))return 'C';if(/^(sf|(วัน)?หยุดพิเศษ)$/i.test(x))return 'SF';if(/^(v|al|พักร้อน|พร)$/i.test(x))return 'V';if(/^(s|sl|ลาป่วย|ป)$/i.test(x))return 'S';if(/^(ลา|ลากิจ|pl|l)$/i.test(x))return 'ลา';
   return x.toUpperCase()}
 function normPos(v){let x=String(v??'').replace(/\s+/g,' ').trim();if(!x)return '';
   x=x.replace(/\bstaff\s*(\d)/ig,'Staff $1').replace(/\s*-\s*/g,' - ').replace(/\badmind\b/ig,'Admin').replace(/\btemp\b\.?/ig,'Temporary').replace(/Temporary(\s*-\s*|\s+)(?!\()/g,'Temporary-').replace(/\s*\(\s*/g,' (').replace(/\s*\)/g,')');
@@ -583,7 +583,7 @@ function parseRows(rows,m){
     const pos=g(c,'pos'),d=cols.map(i=>c[i]||''),dd=d.filter(Boolean);
     if(!name||isHead(headRoles(c))||headRole(name)||/^2000000[12]$/.test(id))continue;
     if(!id&&!pos&&!dd.length)continue;if(allWd(dd))continue;
-    if(!id&&(/^(รวม|สรุป|total|หมายเหตุ|กะ\s*\d)/i.test(name)||!dd.some(x=>/^(\**W?\d{1,2}|W|F|C|V|S|ลา)$/.test(normCode(x)))))continue;
+    if(!id&&(/^(รวม|สรุป|total|หมายเหตุ|กะ\s*\d)/i.test(name)||!dd.some(x=>/^(\**W?\d{1,2}|W|F|C|SF|V|S|ลา)$/.test(normCode(x)))))continue;
     out.push({id,name,nick:g(c,'nick'),pos,d})}
   const q=dedupe(out);info.merged=q.merged;return {list:normStaff(q.list,m),info}}
 // คนเดียวกันอยู่หลายแถว (รหัสซ้ำ หรือชื่อเต็มซ้ำโดยแถวหนึ่งไม่มีรหัส) รวมเป็นแถวเดียว ค่าแถวล่างสุดชนะ
@@ -677,7 +677,7 @@ function statusOf(b,s,k,now){
   if(r.in&&r.out)o.work=workMin(r);
   if(h==null){
     if(r.in){o.g=groupOf(new Date(r.in).getHours());o.tag=['ex','นอกตาราง'];o.unplanned=true}
-    else if(/^(V|S|ลา)/i.test(String(code).trim())){o.off=true;o.leave=true;o.tag=['wait',/^V/i.test(code)?'พักร้อน':'ลา']}
+    else if(/^(V|S(?!F)|ลา)/i.test(String(code).trim())){o.off=true;o.leave=true;o.tag=['wait',/^V/i.test(code)?'พักร้อน':'ลา']}
     else{o.off=true;o.tag=['wait',code||'ไม่มีกะ']}
     return o;
   }
@@ -752,7 +752,7 @@ function showPick(h){$('pick').innerHTML=h}
 /* kiosk: one person's whole-month roster popup */
 function codeInfo(c){c=String(c||'').trim();const h=startOf(c);
   if(h!=null)return {cls:/^W\d|^\*/i.test(c)?'wh':'wk',t:pad(h)+':00',t2:pad((h+LEN())%24)+':00',lb:/^W\d/i.test(c)?'ทำงานวันหยุด':''};
-  if(!c)return {cls:'na',t:'-',lb:''};if(/^F/i.test(c))return {cls:'off',t:'หยุด',lb:''};if(/^C/i.test(c))return {cls:'off',t:'หยุด',lb:'ประเพณี'};
+  if(!c)return {cls:'na',t:'-',lb:''};if(/^F/i.test(c))return {cls:'off',t:'หยุด',lb:''};if(/^C/i.test(c))return {cls:'off',t:'หยุด',lb:'ประเพณี'};if(/^SF$/i.test(c))return {cls:'off',t:'หยุด',lb:'วันหยุดพิเศษ'};
   if(/^V/i.test(c))return {cls:'lv',t:'พักร้อน',lb:''};if(/^(S|ลา)/i.test(c))return {cls:'lv',t:'ลา',lb:''};if(/^W$/i.test(c))return {cls:'wk',t:'ทำงาน',lb:''};return {cls:'na',t:c,lb:''}}
 async function kMonth(id,m){const b=S.branch;let ov=$('kMonOv');if(!ov){ov=document.createElement('div');ov.id='kMonOv';document.body.appendChild(ov)}
   ov.hidden=false;ov.innerHTML='<div class="kmo"><p class="note">กำลังโหลดตารางกะ…</p></div>';await loadRoster(b,m);
@@ -810,7 +810,7 @@ function renderKiosk(){
   $('tiles').innerHTML=list.map(o=>`<button class="tile ${o.out?'out':o.in?'in':''}" data-id="${esc(o.s.id)}" title="${esc(o.s.name+' · '+o.s.pos)}"><b class="${fit(o.s.nick)}">${esc(o.s.nick)}</b><i class="${fit(o.s.pos)}">${esc(o.s.pos||o.pos)}</i><i>${o.h!=null?'กะ '+pad(o.h)+':00–'+pad((o.h+LEN())%24)+':00'+(q&&o.k!==key(now)?' (เมื่อวาน)':''):o.in?'นอกตาราง':esc(o.code||'ไม่มีกะ')}</i>${o.in?`<i>เข้า ${hm(o.in)}${o.out?' · ออก '+hm(o.out):''}${o.isLate?' · สาย '+o.late+' น.':''}</i>`:''}</button>`).join('');
   $('tileHead').textContent=q?'ผลค้นหา “'+$('q').value.trim()+'”':(k!==key(now)?'กะดึกเมื่อคืน · ':'')+'ตารางกะ'+thDate(k)+' · '+(all?'ทุกกะ':(gg?gg.name:''))+' · '+nPlan+' คน'+(nEx?' + นอกตาราง '+nEx:'');
   $('tileHint').textContent=q?'ค้นจากพนักงานทั้งหมดของสาขา':(list.length?(k!==key(now)?'รายชื่อนี้คือกะที่เริ่มเมื่อคืน ไม่ใช่กะของวันนี้ · ':'')+'สีน้ำเงิน = เข้างานแล้ว · สีจาง = ออกงานแล้ว':'ไม่มีพนักงานในกะนี้ หรือยังไม่ได้อัปโหลดตารางกะของเดือนนี้');
-  const nt=q?[]:(rosterFor(S.branch,k)||[]).map(s=>[s.nick,s.d[+k.slice(8)-1]||'']).filter(([,c])=>c&&startOf(c)==null&&!/^(F|C|V|S|ลา)$/.test(c));
+  const nt=q?[]:(rosterFor(S.branch,k)||[]).map(s=>[s.nick,s.d[+k.slice(8)-1]||'']).filter(([,c])=>c&&startOf(c)==null&&!/^(F|C|SF|V|S|ลา)$/.test(c));
   if(nt.length)$('tileHint').textContent+=' · รหัสกะที่ไม่ระบุเวลา จึงไม่อยู่ในแท็บกะ: '+nt.slice(0,8).map(([n,c])=>n+' ('+c+')').join(', ')+(nt.length>8?' …':'');
   geoNote();
 }
@@ -985,7 +985,7 @@ async function saveBranches(){
 // normCode, normPos, normId, normStaff, parseRows, dedupe, rosterErrors อยู่ใน lib/roster.js
 function rosterCheck(list){const W=[];
   const noId=list.filter(s=>s.id.startsWith('X-')).length;if(noId)W.push(noId+' คนไม่มีรหัสพนักงาน (ใช้ชื่อเล่นแทน)');
-  const bad=new Set();for(const s of list)for(const c of s.d)if(c&&!/^(\**W?\d{1,2}|W|F|C|V|S|ลา)$/.test(c))bad.add(c);if(bad.size)W.push('รหัสกะที่ระบบไม่รู้จัก: '+[...bad].slice(0,8).join(', '));
+  const bad=new Set();for(const s of list)for(const c of s.d)if(c&&!/^(\**W?\d{1,2}|W|F|C|SF|V|S|ลา)$/.test(c))bad.add(c);if(bad.size)W.push('รหัสกะที่ระบบไม่รู้จัก: '+[...bad].slice(0,8).join(', '));
   const hrs=new Set();for(const s of list)for(const c of s.d){const h=startOf(c);if(h!=null&&h>23)hrs.add(c)}if(hrs.size)W.push('ชั่วโมงเริ่มกะเกิน 23: '+[...hrs].join(', '));
   return W}
 function rosterPreview(list,src,info){
@@ -1003,7 +1003,7 @@ async function downloadTemplate(want){const m0=(typeof want==='string'&&want)||$
   const head=['ลำดับ','รหัส','ชื่อ-สกุล','ชื่อเล่น','ตำแหน่ง','เบอร์โทร','วันหยุด',...Array.from({length:nd},(_,i)=>i+1)];
   const ex=[1,'20000001','นายตัวอย่าง ใจดี','ตัวอย่าง','Staff 1 - Picker','','อา',...Array.from({length:nd},(_,i)=>new Date(y,mm-1,i+1).getDay()===0?'F':'5')];
   const ws=XLSX.utils.aoa_to_sheet([['ตารางกะ ประจำเดือน '+TH_MON[mm-1]+' '+(y+543)],head,ex]);ws['!cols']=[{wch:6},{wch:11},{wch:24},{wch:10},{wch:22},{wch:12},{wch:8},...Array(nd).fill({wch:4})];
-  const lg=XLSX.utils.aoa_to_sheet([['รหัสกะ','ความหมาย'],['ตัวเลข เช่น 5, 14, 21','ชั่วโมงเริ่มงาน (กะละ '+LEN()+' ชม.)'],['W5','ทำงานวันหยุด กะ 05:00'],['F','วันหยุด'],['C','หยุดประเพณี'],['V','พักร้อน'],['S','ลาป่วย'],['ลา','ลากิจ / ลาอื่น ๆ'],[],['ตำแหน่ง','พิมพ์ให้เหมือนกันทุกครั้ง เช่น Staff 1 - Picker, Staff 1 - Loader, Temporary-Picker']]);lg['!cols']=[{wch:24},{wch:60}];
+  const lg=XLSX.utils.aoa_to_sheet([['รหัสกะ','ความหมาย'],['ตัวเลข เช่น 5, 14, 21','ชั่วโมงเริ่มงาน (กะละ '+LEN()+' ชม.)'],['W5','ทำงานวันหยุด กะ 05:00'],['F','วันหยุด'],['C','หยุดประเพณี'],['SF','วันหยุดพิเศษ'],['V','พักร้อน'],['S','ลาป่วย'],['ลา','ลากิจ / ลาอื่น ๆ'],[],['ตำแหน่ง','พิมพ์ให้เหมือนกันทุกครั้ง เช่น Staff 1 - Picker, Staff 1 - Loader, Temporary-Picker']]);lg['!cols']=[{wch:24},{wch:60}];
   const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,TH_MON[mm-1].replace(/\./g,'')+' '+(y+543));XLSX.utils.book_append_sheet(wb,lg,'คำอธิบายรหัส');XLSX.writeFile(wb,'roster_template_'+m+'.xlsx')}
 function rosterInfo(){const b=S.branch;$('rosterInfo').textContent='ตารางกะของ '+brName(b)+' ที่มีในระบบ: '+(Object.keys(S.rosters).filter(k=>k.startsWith(b+'|')).sort().map(k=>k.split('|')[1]+' ('+S.rosters[k].length+' คน'+(S.rosters[k].__db?'':' ตัวอย่างในเว็บ')+')').join(', ')||'ยังไม่มี')}
 let editId=null;
@@ -1336,11 +1336,11 @@ async function login(code){
 /* ---------- ตารางกะ: สร้าง / แก้ในเว็บ (หัวหน้างาน = สาขาตัวเอง, HO = ทุกสาขา) ---------- */
 const E={b:'',m:'',rows:[],code:'5',drag:false,dirty:false,src:''};
 const WD_TH=['อา','จ','อ','พ','พฤ','ศ','ส'];
-const E_CODES=['4','5','6','7','8','10','12','14','21','W5','W14','W21','F','C','V','S','ลา'];
+const E_CODES=['4','5','6','7','8','10','12','14','21','W5','W14','W21','F','C','SF','V','S','ลา'];
 const posGroup3=raw=>{raw=String(raw||'').replace(/\s+/g,' ').trim();if(!raw||raw==='-')return 'อื่น ๆ';if(/supervisor|fulfil+ment\s*manager|section\s*manager|^ffm\b|^sm[_\s-]/i.test(raw))return 'Supervisor/FFM';return /loader/i.test(raw)?'Loader':/picker/i.test(raw)?'Picker':/planner|admin/i.test(raw)?'Planner':'อื่น ๆ'};
 const eDays=()=>{const [y,mm]=E.m.split('-').map(Number);return new Date(y,mm,0).getDate()};
 const eWd=d=>{const [y,mm]=E.m.split('-').map(Number);return new Date(y,mm-1,d).getDay()};
-const cKind=c=>!c?'':c==='F'?'off':/^\**W\d/.test(c)?'w':/^\**\d+$/.test(c)?'on':/^(C|V|S|ลา)$/.test(c)?'lv':'bad';
+const cKind=c=>!c?'':c==='F'?'off':/^\**W\d/.test(c)?'w':/^\**\d+$/.test(c)?'on':/^(C|SF|V|S|ลา)$/.test(c)?'lv':'bad';
 const prevMon=m=>{const [y,mm]=m.split('-').map(Number);const d=new Date(y,mm-2,1);return d.getFullYear()+'-'+pad(d.getMonth()+1)};
 function eSetDirty(v){E.dirty=v;$('eSave').classList.toggle('pulse',v);$('eState').textContent=v?'● ยังไม่ได้บันทึก':(E.src||'')}
 function initShift(){
@@ -1461,13 +1461,13 @@ window.addEventListener('beforeunload',e=>{if(E.dirty){e.preventDefault();e.retu
 /* ---------- ดูตารางกะ (อ่านอย่างเดียว แบบไฟล์ Excel) ---------- */
 const EN_WD=['SUN','MON','TUE','WED','THU','FRI','SAT'];
 const rvPos=p=>{p=String(p||'');return /lead/i.test(p)?'pLead':/supervisor|ffm|manager|^sm_/i.test(p)?'pSup':/temporary/i.test(p)?'pTmp':/loader/i.test(p)?'pLd':/picker/i.test(p)?'pPk':/admin|planner/i.test(p)?'pAd':''};
-const rvCode=c=>!c?'':c==='F'?'cF':/^\**W/.test(c)?'cW':c==='C'?'cC':c==='V'?'cV':/^(S|ลา)$/.test(c)?'cS':(/^\d+$/.test(c)&&(+c>=17||+c<=3))?'cN':'';
+const rvCode=c=>!c?'':c==='F'?'cF':/^\**W/.test(c)?'cW':c==='C'?'cC':c==='SF'?'cSF':c==='V'?'cV':/^(S|ลา)$/.test(c)?'cS':(/^\d+$/.test(c)&&(+c>=17||+c<=3))?'cN':'';
 function eMode(v){E.mode=v;$('eTabV').setAttribute('aria-selected',v==='view');$('eTabE').setAttribute('aria-selected',v==='edit');$('eViewBox').hidden=v!=='view';$('eEditBox').hidden=v!=='edit';$('ePrint').hidden=v!=='view';if(v==='view')renderView()}
 function renderView(){if(E.mode!=='view')return;const nd=eDays(),[y,mm]=E.m.split('-').map(Number),R=eClean();
   const saved=!E.dirty&&/บันทึกในระบบ/.test(E.src||'');
   let h=`<div class="rvHead"><h2>ตารางกะ O2O ประจำเดือน ${TH_MON_FULL[mm-1]} ${y+543}</h2><span class="note">สาขา <b>${esc(brName(E.b))}</b> · ${R.length} คน · ${saved?'<span style="color:var(--mintInk)">✓ ตารางที่บันทึกในระบบ</span>':'<span style="color:var(--amber)">'+esc(E.dirty?'มีการแก้ไขที่ยังไม่ได้บันทึก':(E.src||'ยังไม่ได้บันทึก'))+'</span>'}</span></div>`+(E.fix?`<p class="note" style="color:var(--amber);font-weight:600">⚠ ${esc(E.fix)}</p>`:'');
   if(!R.length){$('eView').innerHTML=h+'<p class="note">ยังไม่มีรายชื่อในตารางกะเดือนนี้ · ไปที่แท็บ "แก้ไข / สร้าง" เพื่อเริ่ม</p>';return}
-  const SUM=[['ทำงาน',c=>startOf(c)!=null||/^W$/.test(c)],['F',c=>c==='F'],['W',c=>/^W/.test(c)],['C',c=>c==='C'],['V',c=>c==='V'],['S',c=>c==='S'],['ลา',c=>c==='ลา']];
+  const SUM=[['ทำงาน',c=>startOf(c)!=null||/^W$/.test(c)],['F',c=>c==='F'],['W',c=>/^W/.test(c)],['C',c=>c==='C'],['SF',c=>c==='SF'],['V',c=>c==='V'],['S',c=>c==='S'],['ลา',c=>c==='ลา']];
   const days=[...Array(31)].map((_,i)=>{const ok=i<nd,w=ok?eWd(i+1):-1;return {ok,we:ok&&(w===0||w===6),w}});
   h+='<div class="rvWrap"><table class="rv"><thead><tr>'+['ลำดับ','รหัส','ชื่อ-สกุล','ชื่อเล่น','ตำแหน่ง'].map(t=>`<th class="hR" rowspan="2">${t}</th>`).join('')+
     days.map(d=>`<th class="${d.ok?(d.we?'hW':'hN'):'hX'}">${d.ok?EN_WD[d.w]:''}</th>`).join('')+`<th class="hB" colspan="${SUM.length}">สรุปรายคน</th></tr><tr>`+
@@ -1476,9 +1476,9 @@ function renderView(){if(E.mode!=='view')return;const nd=eDays(),[y,mm]=E.m.spli
     days.map((d,i)=>{const c=s.d[i]||'';return d.ok?`<td class="c ${rvCode(c)||(d.we?'we':'')}">${esc(c)}</td>`:'<td class="na"></td>'}).join('')+
     SUM.map(([,f],j)=>`<td class="${j?'':'sm'}">${s.d.slice(0,nd).filter(f).length}</td>`).join('')+'</tr>').join('');
   const hrs=[...new Set(R.flatMap(s=>s.d.slice(0,nd).map(startOf).filter(x=>x!=null)))].sort((a,b)=>a-b);
-  const rowsF=[...hrs.map(x=>[`กะ ${pad(x)} (${pad(x)}.00–${pad((x+(C().len||9))%24)}.00)`,c=>startOf(c)===x,'']),['รวมคนทำงาน',c=>startOf(c)!=null||c==='W','tot'],['วันหยุด (F)',c=>c==='F','sep'],['ทำงานวันหยุด (W)',c=>/^W/.test(c),''],['หยุดประเพณี (C)',c=>c==='C',''],['พักร้อน (V)',c=>c==='V',''],['ลาป่วย (S)',c=>c==='S',''],['ลากิจ (ลา)',c=>c==='ลา','']];
+  const rowsF=[...hrs.map(x=>[`กะ ${pad(x)} (${pad(x)}.00–${pad((x+(C().len||9))%24)}.00)`,c=>startOf(c)===x,'']),['รวมคนทำงาน',c=>startOf(c)!=null||c==='W','tot'],['วันหยุด (F)',c=>c==='F','sep'],['ทำงานวันหยุด (W)',c=>/^W/.test(c),''],['หยุดประเพณี (C)',c=>c==='C',''],['วันหยุดพิเศษ (SF)',c=>c==='SF',''],['พักร้อน (V)',c=>c==='V',''],['ลาป่วย (S)',c=>c==='S',''],['ลากิจ (ลา)',c=>c==='ลา','']];
   h+='</tbody><tfoot>'+rowsF.map(([lab,f,cl],k)=>`<tr class="${cl}${k===0?' sep':''}"><td class="fl" colspan="5">${esc(lab)}</td>`+days.map((d,i)=>{if(!d.ok)return '<td class="na"></td>';const n=R.filter(s=>f(s.d[i]||'')).length;return `<td class="${n?'':'z'}">${n}</td>`}).join('')+`<td colspan="${SUM.length}"></td></tr>`).join('')+'</tfoot></table></div>';
-  h+='<div class="rvLeg"><span style="background:#fad4d8">F วันหยุด</span><span style="background:#ffe000">W ทำงานวันหยุด</span><span style="background:#d5f0dc">C ประเพณี</span><span style="background:#d6e8f8">V พักร้อน</span><span style="background:#e9ddf7">S ลาป่วย / ลา ลากิจ</span><span>ตัวเลข = ชั่วโมงเริ่มกะ (ตัวสีน้ำเงิน = กะดึก)</span><span style="background:#ffe000">หัวสีเหลือง = เสาร์-อาทิตย์</span></div>';
+  h+='<div class="rvLeg"><span style="background:#fad4d8">F วันหยุด</span><span style="background:#ffe000">W ทำงานวันหยุด</span><span style="background:#d5f0dc">C ประเพณี</span><span style="background:#ffd9b8">SF วันหยุดพิเศษ</span><span style="background:#d6e8f8">V พักร้อน</span><span style="background:#e9ddf7">S ลาป่วย / ลา ลากิจ</span><span>ตัวเลข = ชั่วโมงเริ่มกะ (ตัวสีน้ำเงิน = กะดึก)</span><span style="background:#ffe000">หัวสีเหลือง = เสาร์-อาทิตย์</span></div>';
   $('eView').innerHTML=h}
 $('eTabV').onclick=()=>eMode('view');$('eTabE').onclick=()=>eMode('edit');$('ePrint').onclick=()=>{eMode('view');setTimeout(()=>print(),100)};
 function nextMon(){const n=new Date();n.setDate(1);n.setMonth(n.getMonth()+1);return n.getFullYear()+'-'+pad(n.getMonth()+1)}
