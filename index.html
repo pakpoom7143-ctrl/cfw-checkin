@@ -385,6 +385,11 @@ table.rv{border-collapse:collapse;font-size:13px;color:#0c0c0c;background:#fff;w
     <button id="mLoad">รีเฟรช</button><span class="note" id="mMsg"></span>
   </div>
   <div class="kpis" id="mKpis"></div>
+  <section id="mMissBox"><h2>คนที่ยังไม่เช็คอิน (เทียบตารางกะ)</h2><p class="sub" id="mMissSub"></p>
+  <div class="scroll"><table class="stack" id="mMissSum"></table></div>
+  <div class="scroll" style="margin-top:10px"><table class="stack" id="mMiss"></table></div></section>
+  <section id="mRosBox" hidden><h2>สาขาที่ยังไม่อัปโหลดตารางกะ</h2><p class="sub" id="mRosSub"></p>
+  <div class="scroll"><table class="stack" id="mRos"></table></div></section>
   <section id="mLiveBox"><h2>คนที่อยู่ในงานตอนนี้</h2><p class="sub" id="mLiveSub"></p><div class="scroll"><table class="stack" id="mLive"></table></div></section>
   <section id="mBranchBox"><h2>สรุปรายสาขา</h2><p class="sub" id="mBrSub"></p>
   <div class="scroll"><table class="stack" id="mBranches"></table></div></section>
@@ -913,7 +918,10 @@ async function loadMonitor(){
   $('mMsg').textContent='กำลังโหลด…';
   let days;try{days=await loadMonthData(scope,m)}catch(e){$('mMsg').textContent='โหลดไม่สำเร็จ: '+e.message;return}
   if(scope==='*'||scope==='cfw')for(const kk of Object.keys(DEFAULT_ROSTER))if(!S.rosters[kk]||!S.rosters[kk].__db)S.rosters[kk]=DEFAULT_ROSTER[kk];
-  S.mon={k,m,scope,days,at:Date.now()};$('mMsg').textContent='อัปเดต '+hm(Date.now());renderMonitor();
+  let ros=null;if(S.role==='admin'){const nm=nextMonth(m);try{const r=await Promise.all([m,nm].map(mm=>call({op:'list',kind:'roster',branch:'*',month:mm})));
+    ros={m,nm,has:[m,nm].map((mm,i)=>{const o={};for(const d of r[i].docs){const [,b,,x]=d.path.split('/');if(x!==mm)continue;const st=Array.isArray(d.data.staff)?normStaff(d.data.staff):[];if(st.length){o[b]=st.length;if(!S.rosters[b+'|'+mm]||!S.rosters[b+'|'+mm].__db){st.__db=1;S.rosters[b+'|'+mm]=st}}}
+      for(const kk of Object.keys(DEFAULT_ROSTER)){const [b,x]=kk.split('|');if(x===mm&&!o[b])o[b]=DEFAULT_ROSTER[kk].length}return o})}}catch(e){ros={err:e.message}}}
+  S.mon={k,m,scope,days,ros,at:Date.now()};$('mMsg').textContent='อัปเดต '+hm(Date.now());renderMonitor();
 }
 function renderMonitor(){
   const M=S.mon;if(!M)return;const now=Date.now(),today=key(new Date());
@@ -931,6 +939,7 @@ function renderMonitor(){
   $('mBranches').innerHTML='<thead><tr><th>สาขา</th><th class="n">มา/แผน</th><th>% มา</th><th class="n">ขาด</th><th class="n">สาย</th><th class="n">ชม.เฉลี่ย</th>'+PS.map(p=>`<th class="n">${esc(p)}</th>`).join('')+'</tr></thead><tbody>'+
     perBr.map(({b,x})=>`<tr><td>${S.role==='admin'?`<a href="#office" data-br="${esc(b)}">${esc(brName(b))}</a>`:esc(brName(b))}</td><td class="n">${x.show}/${x.plan}</td><td><div class="bars"><i style="width:${Math.min(100,pc(x.show,x.plan))*0.8}px"></i><span>${pc(x.show,x.plan)}%</span></div></td><td class="n ${x.abs?'diff':''}">${x.abs}</td><td class="n">${x.late}</td><td class="n">${dur(x.avg)}</td>${PS.map(p=>`<td class="n">${(x.byPos[p]||{}).show||0}/${(x.byPos[p]||{}).plan||0}</td>`).join('')}</tr>`).join('')+
     `<tr><td><b>รวม</b></td><td class="n"><b>${tot.show}/${tot.plan}</b></td><td>${pc(tot.show,tot.plan)}%</td><td class="n"><b>${tot.abs}</b></td><td class="n">${tot.late}</td><td class="n">${dur(avg(tot))}</td>${PS.map(p=>`<td class="n">${(tot.byPos[p]||{}).show||0}/${(tot.byPos[p]||{}).plan||0}</td>`).join('')}</tr></tbody>`;
+  renderMissTbl(M,brs,now,today);renderRosTbl(M);
   renderLiveTbl(live,brs.length>1,now,M.k===today);
   const [y,mm]=M.m.split('-').map(Number),nd=new Date(y,mm,0).getDate();const rowsD=[];
   for(let i=1;i<=nd;i++){const k=M.m+'-'+pad(i);if(k>today)break;rowsD.push({k,x:brs.reduce((A,b)=>add(A,sumFor(b,k)),zero())})}
@@ -940,6 +949,40 @@ function renderMonitor(){
     rowsD.reverse().map(({k,x})=>`<tr${k===M.k?' style="background:var(--soft)"':''}><td>${esc(shortDate(k))}</td><td><div class="bars"><i style="width:${x.show/mx*160}px"></i><span>${x.show} / ${x.plan}</span></div></td><td class="n ${x.abs?'diff':''}">${x.abs}</td><td class="n">${x.late}</td><td class="n">${dur(avg(x))}</td>${PS.map(p=>`<td class="n">${(x.byPos[p]||{}).show||0}</td>`).join('')}</tr>`).join('')+'</tbody>';
 }
 
+const nextMonth=m=>{const [y,mm]=m.split('-').map(Number);return mm===12?(y+1)+'-01':y+'-'+pad(mm+1)};
+/* people rostered for a shift that has already started but have no check-in */
+function renderMissTbl(M,brs,now,today){
+  const multi=brs.length>1,ks=[M.k];
+  if(M.k===today){const y=addDays(M.k,-1);if(y.slice(0,7)===M.m)ks.push(y)}// last night's shift still running
+  const all=[];
+  for(const b of brs)for(const k of ks)withDays(M.days,()=>{if(!M.days[b+'|'+k])S.days[b+'|'+k]={};
+    for(const o of dayList(b,k,now)){if(!o.plan||now<o.st)continue;if(k!==M.k&&now>=o.en)continue;all.push({...o,b,k})}});
+  const miss=all.filter(o=>!o.in);
+  const why=o=>(o.r.abs||{}).reason||'';
+  const grp=new Map();for(const o of all){const id=(o.k!==M.k?'y':'')+pad(o.h);const g=grp.get(id)||{h:o.h,y:o.k!==M.k,st:o.st,en:o.en,plan:0,inN:0,miss:0,why:0};g.plan++;if(o.in)g.inN++;else if(why(o))g.why++;else g.miss++;grp.set(id,g)}
+  const G=[...grp.values()].sort((a,b)=>a.st-b.st);
+  const noWhy=miss.filter(o=>!why(o)).length;
+  $('mMissSub').textContent=(M.k===today?'ณ เวลา '+hm(now)+' · ':thDate(M.k)+' · ')+'กะที่เริ่มแล้ว ตามตาราง '+all.length+' คน · เช็คอินแล้ว '+(all.length-miss.length)+' · ยังไม่เช็คอิน '+miss.length+' คน (ไม่ทราบเหตุผล '+noWhy+' · แจ้งลา/เหตุผลแล้ว '+(miss.length-noWhy)+')';
+  $('mMissSum').innerHTML=G.length?'<thead><tr><th>กะ</th><th class="n">ตามตารางกะ</th><th class="n">เช็คอินแล้ว</th><th>% เข้างาน</th><th class="n">ยังไม่เช็คอิน</th><th class="n">แจ้งลา/เหตุผล</th></tr></thead><tbody>'+
+    G.map(g=>{const pc=g.plan?Math.round(g.inN/g.plan*100):0;return `<tr><td>${pad(g.h)}:00–${pad((g.h+LEN())%24)}:00${g.y?' <small class="note">(กะเมื่อวาน)</small>':now<g.en?' <small class="note">กำลังทำงาน</small>':''}</td><td class="n">${g.plan}</td><td class="n">${g.inN}</td><td><div class="bars"><i style="width:${pc*0.8}px"></i><span>${pc}%</span></div></td><td class="n ${g.miss?'diff':''}"><b>${g.miss}</b></td><td class="n">${g.why}</td></tr>`}).join('')+'</tbody>'
+    :'<tbody><tr><td class="note">'+(M.k>today?'วันที่เลือกยังไม่ถึง':'ยังไม่มีกะที่เริ่มแล้ว หรือยังไม่มีตารางกะของวันนี้')+'</td></tr></tbody>';
+  miss.sort((a,b)=>(!!why(a))-(!!why(b))||(multi?brName(a.b).localeCompare(brName(b.b),'th'):0)||a.st-b.st||a.s.nick.localeCompare(b.s.nick,'th'));
+  $('mMiss').innerHTML=miss.length?'<thead><tr><th>#</th>'+(multi?'<th>สาขา</th>':'')+'<th>ชื่อ</th><th>รหัส</th><th>ตำแหน่ง</th><th>กะ (ตามตาราง)</th><th class="n">เลยเวลาเริ่ม</th><th>สถานะ</th></tr></thead><tbody>'+
+    miss.map((o,i)=>{const over=Math.round((now-o.st)/6e4);return `<tr><td>${i+1}</td>${multi?`<td>${esc(brName(o.b))}</td>`:''}<td><b>${esc(o.s.nick)}</b> <small class="note">${esc(o.s.name||'')}</small></td><td>${esc(o.s.id)}</td><td>${esc(o.s.pos||o.pos)}</td><td>${pad(o.h)}:00–${pad((o.h+LEN())%24)}:00${o.k!==M.k?' <small class="note">(เมื่อวาน)</small>':''}</td><td class="n">${now<o.en?dur(over)+' ชม.':'<span class="note">จบกะแล้ว</span>'}</td><td><span class="tag ${why(o)?(o.leave?'wait':'abs'):o.missing?'miss':now<o.en?'wait':'abs'}">${esc(why(o)||(o.missing?'ยังไม่มา':now<o.en?'รอเข้างาน':'ขาดงาน'))}</span>${(o.r.abs||{}).note?' <small class="note">'+esc(o.r.abs.note)+'</small>':''}</td></tr>`}).join('')+'</tbody>'
+    :(all.length?'<tbody><tr><td class="note">ทุกคนตามตารางกะเช็คอินแล้ว</td></tr></tbody>':'');
+}
+/* HO: branches that have not uploaded a roster for this month / next month */
+function renderRosTbl(M){
+  const R=M.ros;$('mRosBox').hidden=S.role!=='admin'||!R;if($('mRosBox').hidden)return;
+  if(R.err){$('mRosSub').textContent='โหลดสถานะตารางกะไม่สำเร็จ: '+R.err;$('mRos').innerHTML='';return}
+  const ms=[R.m,R.nm],L=S.branches.map(b=>({b:b.id,n:ms.map((m,i)=>R.has[i][b.id]||0)}));
+  const miss=L.filter(x=>x.n.some(n=>!n)).sort((a,b)=>(a.n[0]?1:0)-(b.n[0]?1:0)||brName(a.b).localeCompare(brName(b.b),'th'));
+  $('mRosSub').textContent=ms.map((m,i)=>monLabel(m)+' อัปโหลดแล้ว '+L.filter(x=>x.n[i]).length+'/'+L.length+' สาขา').join(' · ')+' · กด เปิดตารางกะ เพื่อสร้าง/นำเข้าตารางให้สาขานั้น';
+  const cell=(n,m)=>n?`<span class="tag ok">มีแล้ว ${n} คน</span>`:`<span class="tag abs">ยังไม่อัปโหลด</span>`;
+  $('mRos').innerHTML=miss.length?'<thead><tr><th>สาขา</th>'+ms.map(m=>`<th>${esc(monLabel(m))}</th>`).join('')+'<th></th></tr></thead><tbody>'+
+    miss.map(x=>{const m=x.n[0]?R.nm:R.m;return `<tr><td><b>${esc(brName(x.b))}</b></td>${x.n.map((n,i)=>`<td>${cell(n,ms[i])}</td>`).join('')}<td><button data-ros="${esc(x.b)}" data-m="${esc(m)}">เปิดตารางกะ ${esc(monLabel(m))}</button></td></tr>`}).join('')+'</tbody>'
+    :'<tbody><tr><td class="note">ทุกสาขาอัปโหลดตารางกะครบทั้ง 2 เดือนแล้ว</td></tr></tbody>';
+}
 function renderLiveTbl(live,multi,now,isToday){
   $('mLiveBox').hidden=!isToday;if(!isToday)return;
   const L=LEN()*36e5,rowsL=live.map(o=>{const bm=brkMs(o.r,now),en=(o.en||(o.in+L))+bm;return {...o,en,bm,left:en-now}}).sort((a,b)=>a.left-b.left);
@@ -1107,6 +1150,8 @@ $('impBtn').onclick=async()=>{const m=$('impMon').value,b=$('impBr').value||S.br
   $('impBtn').disabled=false;rosterInfo();renderLive()};
 $('brSel').addEventListener('change',()=>setBranch($('brSel').value));
 $('mLoad').onclick=loadMonitor;$('mDay').addEventListener('change',loadMonitor);$('mBr').addEventListener('change',loadMonitor);
+$('mRos').addEventListener('click',e=>{const a=e.target.closest('[data-ros]');if(!a)return;
+  $('eBr').innerHTML=S.branches.map(b=>`<option value="${esc(b.id)}">${esc(b.name||b.id)}</option>`).join('');$('eBr').value=a.dataset.ros;$('eMon').value=a.dataset.m;location.hash='#shift'});
 $('mBranches').addEventListener('click',e=>{const a=e.target.closest('[data-br]');if(a)setBranch(a.dataset.br)});
 $('sSave').onclick=saveSettings;$('sBrSave').onclick=saveBranches;
 $('sPosAdd').onclick=()=>{const L=readRows($('sPos'));L.push({name:'',kw:''});posRows(L)};
