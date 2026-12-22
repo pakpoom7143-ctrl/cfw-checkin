@@ -1,4 +1,5 @@
 {
+__ROSTERLIB__
 const $=id=>document.getElementById(id);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pad=n=>String(n).padStart(2,'0');
@@ -34,18 +35,21 @@ const brName=id=>(S.branches.find(b=>b.id===id)||{}).name||id;
 
 /* ---------- API ---------- */
 const API={code:''};try{API.code=localStorage.getItem('cfw-code')||''}catch(e){}
-async function call(body){const r=await fetch('/api/db',{method:'POST',headers:{'Content-Type':'application/json','x-access-code':API.code},body:JSON.stringify(body)});const j=await r.json().catch(()=>({}));if(!r.ok){const e=new Error(j.error||('HTTP '+r.status));e.status=r.status;e.code=j.code;throw e}return j}
+async function call(body){const r=await fetch('/api/db',{method:'POST',headers:{'Content-Type':'application/json','x-access-code':API.code},body:JSON.stringify(body)});const j=await r.json().catch(()=>({}));if(!r.ok){const e=new Error(j.error||('HTTP '+r.status));e.status=r.status;e.code=j.code;e.info=j;throw e}return j}
 const P={att:(b,k)=>'b/'+b+'/att/'+k,roster:(b,m)=>'b/'+b+'/roster/'+m};
 
 /* ---------- roster & days ---------- */
 const rosterFor=(b,k)=>S.rosters[b+'|'+k.slice(0,7)]||null;
-async function loadRoster(b,m){const kk=b+'|'+m;if(S.rosters[kk]&&S.rosters[kk].__db)return;try{const j=await call({op:'get',path:P.roster(b,m)});if(j.exists&&Array.isArray(j.data.staff)){const a=normStaff(j.data.staff);a.__db=1;S.rosters[kk]=a}}catch(e){}}
+// เก็บตารางจากฐานข้อมูล: __at = เวลาบันทึกล่าสุด ใช้ถามเซิร์ฟเวอร์ว่ามีของใหม่กว่าไหม
+function putRoster(b,m,data){const a=normStaff(data.staff,m);a.__db=1;a.__at=+data.at||0;a.__fix=data.fix||null;S.rosters[b+'|'+m]=a;return a}
+async function loadRoster(b,m){const c=S.rosters[b+'|'+m];try{const j=await call({op:'get',path:P.roster(b,m),...(c&&c.__db?{at:c.__at}:{})});if(j.same)return false;if(j.exists&&Array.isArray(j.data.staff)){putRoster(b,m,j.data);return true}}catch(e){}return false}
 async function loadPeople(b){try{const j=await call({op:'get',path:'b/'+b+'/people'});S.people[b]=j.exists?(j.data.list||{}):{}}catch(e){}}
 const TYPES=['ประจำ','สัญญา','รายวัน'];
 const typeOf=(b,o)=>(o.r&&o.r.type)||((S.people[b]||{})[o.s.id]||{}).type||(String(o.s.id).startsWith('D-')?'รายวัน':'ประจำ');
 const LEAVE=new Set(['ลาป่วย','ลากิจ','พักร้อน']);
 const codeOf=(b,id,k)=>{const r=rosterFor(b,k);if(!r)return '';const s=r.find(x=>x.id===id);return s?(s.d[+k.slice(8)-1]||''):''};
-const staffOf=b=>{const m=new Map();for(const [id,p] of Object.entries(S.people[b]||{}))m.set(id,{id,name:p.name||'',nick:p.nick||id,pos:p.pos||''});for(const kk of Object.keys(S.rosters).sort())if(kk.startsWith(b+'|'))for(const s of S.rosters[kk])m.set(s.id,s);return [...m.values()]};
+const staffOf=b=>{const m=new Map();for(const [id,p] of Object.entries(S.people[b]||{}))m.set(id,{id,name:p.name||'',nick:p.nick||id,pos:p.pos||''});for(const kk of Object.keys(S.rosters).sort())if(kk.startsWith(b+'|'))for(const s of S.rosters[kk])m.set(s.id,s);
+  const named=new Set([...m.values()].filter(s=>!String(s.id).startsWith('X-')).map(s=>nameKey(s.name)).filter(Boolean));return [...m.values()].filter(s=>!(String(s.id).startsWith('X-')&&named.has(nameKey(s.name))))};
 const staffById=(b,id)=>staffOf(b).find(s=>s.id===id);
 const shiftStart=(k,h)=>{const d=parseKey(k);d.setHours(h,0,0,0);return d.getTime()};
 const rows=(b,k)=>((S.days[b+'|'+k]||{}).rows)||{};
@@ -280,7 +284,7 @@ function renderLive(){renderKiosk();renderOffice()}
 async function loadMonthData(br,m){
   const [a,r]=await Promise.all([call({op:'list',kind:'att',branch:br,month:m}),call({op:'list',kind:'roster',branch:br,month:m})]);
   const days={};for(const d of a.docs){const [,b,,k]=d.path.split('/');days[b+'|'+k]=d.data}
-  for(const d of r.docs){const [,b,,mm]=d.path.split('/');if(Array.isArray(d.data.staff)){const s=normStaff(d.data.staff);s.__db=1;S.rosters[b+'|'+mm]=s}}
+  for(const d of r.docs){const [,b,,mm]=d.path.split('/');if(Array.isArray(d.data.staff))putRoster(b,mm,d.data)}
   return days;
 }
 function withDays(days,fn){const save=S.days;S.days={...S.days,...days};try{return fn()}finally{S.days=save}}
@@ -371,48 +375,17 @@ async function saveBranches(){
 
 /* ---------- import / misc ---------- */
 /* ---------- แปลงตารางกะทุกแบบให้เป็นรูปแบบมาตรฐาน ---------- */
-// รูปแบบมาตรฐาน: {id, name, nick, pos, d:[รหัสกะวันที่ 1..31]} · รหัสกะ: เลขชั่วโมง (5, 14) / W5 / F / C / V / S / ลา
-function normCode(v){let x=String(v??'').trim().replace(/\s+/g,'');if(!x)return '';
-  if(/^\d+(\.0+)?$/.test(x))return String(+x);
-  let m=/^(\d{1,2})[:.]00$/.exec(x);if(m)return String(+m[1]);
-  m=/^w(\d{1,2})$/i.exec(x);if(m)return 'W'+(+m[1]);
-  if(/^(f|off|หยุด|ห)$/i.test(x))return 'F';if(/^(c|ประเพณี)$/i.test(x))return 'C';if(/^(v|al|พักร้อน|พร)$/i.test(x))return 'V';if(/^(s|sl|ลาป่วย|ป)$/i.test(x))return 'S';if(/^(ลา|ลากิจ|pl|l)$/i.test(x))return 'ลา';
-  return x.toUpperCase()}
-function normPos(v){let x=String(v??'').replace(/\s+/g,' ').trim();if(!x)return '';
-  x=x.replace(/\bstaff\s*(\d)/ig,'Staff $1').replace(/\s*-\s*/g,' - ').replace(/\badmind\b/ig,'Admin').replace(/\btemp\b\.?/ig,'Temporary').replace(/Temporary(\s*-\s*|\s+)(?!\()/g,'Temporary-').replace(/\s*\(\s*/g,' (').replace(/\s*\)/g,')');
-  return x.replace(/(^|[\s(\-\/])([a-z])/g,(a,b,c)=>b+c.toUpperCase())}
-function normId(v){let x=String(v??'').trim();if(/^\d+\.0+$/.test(x))x=String(parseInt(x,10));if(/^\d+(\.\d+)?e\+\d+$/i.test(x))x=String(Math.round(+x));return x.replace(/\s+/g,'')}
-const shortName=n=>n.replace(/^(นางสาว|นาง|นาย|น\.ส\.|Mr\.?|Ms\.?|Mrs\.?|Miss)\s*/i,'').split(' ')[0];
-const WD_RE=/^(จ|อ|พ|พฤ|ศ|ส|อา|mon|tue|wed|thu|fri|sat|sun)\.?$/i;
-const isHeadRow=s=>{const t=x=>String(x||'').replace(/\s+/g,' ').trim();return H_NAME.test(t(s.name))||H_ID.test(t(s.id))||(H_POS.test(t(s.pos))&&H_NICK.test(t(s.nick)))||(H_POS.test(t(s.nick))&&H_NICK.test(t(s.pos)))};
-function normStaff(list){if(!Array.isArray(list))return list;
-  const hd=list.find(isHeadRow),swap=hd&&H_POS.test(String(hd.nick||'').trim())&&H_NICK.test(String(hd.pos||'').trim());
-  list=list.filter(s=>{if(isHeadRow(s))return false;const dd=(s.d||[]).map(x=>String(x||'').trim()).filter(Boolean);return !(dd.length&&dd.every(x=>WD_RE.test(x))&&!/^\d{6,}$/.test(String(s.id||'')))}).map(s=>swap?{...s,nick:s.pos,pos:s.nick}:s);
-  return list.map(s=>{const name=String(s.name||'').replace(/\s+/g,' ').trim();const nick=String(s.nick||'').trim()||shortName(name);
-  return {id:normId(s.id)||('X-'+nick),name,nick,pos:normPos(s.pos),d:Array.from({length:31},(_,i)=>normCode((s.d||[])[i]))}})}
-const H_ID=/^(รหัส|รหัสพนักงาน|emp\.?\s*(id|no|code)|employee\s*(id|no|code)|id|staff\s*id|code)$/i,H_NAME=/^(ชื่อ\s*-?\s*(สกุล|นามสกุล)(\s*\(.*\))?|ชื่อ\s*\(.*\)|ชื่อ|name|full\s*name|employee\s*name)$/i,H_NICK=/^(ชื่อเล่น(\s*\(.*\))?|nick\s*name|nickname|nick)$/i,H_POS=/^((ชื่อ)?ตำแหน่ง(งาน)?|position|job\s*title|role)$/i;
-function dayOfHeader(x){x=String(x||'').trim();if(/^\d{1,2}$/.test(x))return +x;let m=/^(\d{1,2})[\/.-](\d{1,2})([\/.-]\d{2,4})?$/.exec(x);if(m)return +m[1]<=12&&+m[2]>12?null:+m[1]===1||+m[2]===1?1:null;m=/^\d{4}-\d{2}-(\d{2})/.exec(x);if(m)return +m[1];return null}
-function parseRoster(txt){
-  const L=txt.split(/\r?\n/).map(l=>l.split('\t').map(x=>(x||'').trim().replace(/\s+/g,' ')));
-  let col={id:1,name:2,nick:3,pos:4,d:7},hi=-1;
-  for(let r=0;r<Math.min(L.length,20);r++){const c=L[r];const f=re=>c.findIndex(x=>re.test(x));
-    const nm=f(H_NAME),ps=f(H_POS);if(nm<0||ps<0)continue;hi=r;col={id:f(H_ID),name:nm,nick:f(H_NICK),pos:ps,d:-1};
-    for(const rr of [c,L[r+1]||[],L[r+2]||[]]){const k=rr.findIndex((x,ix)=>ix>Math.max(nm,ps)&&dayOfHeader(x)===1);if(k>=0){col.d=k;break}}
-    if(col.d<0)col.d=Math.max(nm,ps,col.nick,col.id)+3;break}
-  const out=[];
-  L.forEach((c,r)=>{if(r<=hi)return;const name=c[col.name]||'',pos=c[col.pos]||'';if(!name||H_NAME.test(name)||H_POS.test(pos))return;const idv=col.id>=0?c[col.id]:'';if(/^2000000[12]$/.test(idv))return;const dd=c.slice(col.d,col.d+31).filter(Boolean);if(!pos&&!idv&&!dd.length)return;if(dd.length&&dd.every(x=>/^(จ|อ|พ|พฤ|ศ|ส|อา|mon|tue|wed|thu|fri|sat|sun)\.?$/i.test(x)))return;if(!idv&&!dd.some(x=>/^(W?\d{1,2}(\.0+)?|W|F|C|V|S|ลา|off|al)$/i.test(x.replace(/\s+/g,''))))return;
-    out.push({id:col.id>=0?c[col.id]:'',name,nick:col.nick>=0?c[col.nick]:'',pos,d:c.slice(col.d,col.d+31)})});
-  return normStaff(out)}
-function rosterCheck(list){const W=[];const ids=new Map();for(const s of list)ids.set(s.id,(ids.get(s.id)||0)+1);
-  const dup=[...ids].filter(([,n])=>n>1).map(([k])=>k);if(dup.length)W.push('รหัสซ้ำ: '+dup.slice(0,5).join(', '));
+// normCode, normPos, normId, normStaff, parseRows, dedupe, rosterErrors อยู่ใน lib/roster.js
+function rosterCheck(list){const W=[];
   const noId=list.filter(s=>s.id.startsWith('X-')).length;if(noId)W.push(noId+' คนไม่มีรหัสพนักงาน (ใช้ชื่อเล่นแทน)');
   const bad=new Set();for(const s of list)for(const c of s.d)if(c&&!/^(\**W?\d{1,2}|W|F|C|V|S|ลา)$/.test(c))bad.add(c);if(bad.size)W.push('รหัสกะที่ระบบไม่รู้จัก: '+[...bad].slice(0,8).join(', '));
   const hrs=new Set();for(const s of list)for(const c of s.d){const h=startOf(c);if(h!=null&&h>23)hrs.add(c)}if(hrs.size)W.push('ชั่วโมงเริ่มกะเกิน 23: '+[...hrs].join(', '));
   return W}
-function rosterPreview(list,src){
-  if(!list.length){$('impPrev').innerHTML=esc(src)+' · ไม่พบแถวพนักงาน (ต้องมีหัวคอลัมน์ ชื่อ-สกุล และ ตำแหน่ง)';$('impTbl').innerHTML='';return}
-  const W=rosterCheck(list),pos=[...new Set(list.map(s=>s.pos))];
-  $('impPrev').innerHTML='<b>แปลงเป็นรูปแบบมาตรฐานแล้ว: '+list.length+' คน · '+pos.length+' ตำแหน่ง</b> · '+esc(src)+' · เดือน '+esc($('impMon').value||'?')+(W.length?'<br><span style="color:var(--amber)">⚠ '+W.map(esc).join(' · ')+'</span>':'<br><span style="color:var(--mintInk)">✓ ไม่พบปัญหา ตรวจแล้วกด บันทึกตารางกะ</span>');
+function rosterPreview(list,src,info){
+  if(!list.length){$('impPrev').innerHTML=esc(src)+' · ไม่พบแถวพนักงาน (ต้องมีหัวคอลัมน์ รหัสพนักงาน และ ชื่อ-สกุล)';$('impTbl').innerHTML='';return}
+  const Er=rosterErrors(list),W=[...(info?info.warn:[]),...rosterCheck(list)],mg=(info&&info.merged)||[],pos=[...new Set(list.map(s=>s.pos))];
+  if(mg.length)W.unshift('รวมแถวซ้ำของคนเดียวกัน '+mg.length+' แถว: '+mg.slice(0,6).map(x=>x.who+(x.diff.length?' (วันที่ '+x.diff.join(', ')+' ไม่ตรงกัน ใช้แถวล่างสุด)':'')).join(', '));
+  $('impPrev').innerHTML='<b>อ่านได้ '+list.length+' คน · '+pos.length+' ตำแหน่ง</b> · '+esc(src)+' · เดือน '+esc(monLabel($('impMon').value)||'?')+(Er.length?'<br><b style="color:var(--red,#d50d2a)">✕ บันทึกไม่ได้: '+Er.map(esc).join(' · ')+'</b>':'')+(W.length?'<br><span style="color:var(--amber)">⚠ '+W.map(esc).join(' · ')+'</span>':Er.length?'':'<br><span style="color:var(--mintInk)">✓ ไม่พบปัญหา ตรวจแล้วกด บันทึกตารางกะ</span>');
   $('impTbl').innerHTML='<thead><tr><th>รหัส</th><th>ชื่อ-สกุล</th><th>ชื่อเล่น</th><th>ตำแหน่ง</th>'+[...Array(7)].map((_,i)=>`<th class="n">${i+1}</th>`).join('')+'</tr></thead><tbody>'+
     list.slice(0,8).map(s=>`<tr><td>${esc(s.id)}</td><td>${esc(s.name)}</td><td>${esc(s.nick)}</td><td>${esc(s.pos)}</td>${s.d.slice(0,7).map(c=>`<td class="n">${esc(c)}</td>`).join('')}</tr>`).join('')+'</tbody>'+(list.length>8?`<caption class="note" style="caption-side:bottom;text-align:left">… และอีก ${list.length-8} คน</caption>`:'');
 }
@@ -478,31 +451,52 @@ $('fPos').addEventListener('change',renderOffice);$('fType').addEventListener('c
 $('audit').addEventListener('change',e=>{const t=e.target,id=t.dataset.abs||t.dataset.absn;if(!id)return;const r=rows(S.branch,S.day)[id]||{};const abs={...(r.abs||{})};if(t.dataset.abs)abs.reason=t.value;else abs.note=t.value.trim();abs.at=Date.now();writeRec(S.branch,S.day,id,{abs}).then(()=>t.blur()).catch(()=>{})});
 $('loadMon').onclick=loadMonth;
 /* --- อัปโหลดไฟล์ Excel --- */
-const IMP={rows:null,wb:null};
+const IMP={rows:null,wb:null,raw:null,src:''};
 const TH_MON_KEYS=[['ม.ค','มกรา'],['ก.พ','กุมภา'],['มี.ค','มีนา'],['เม.ย','เมษา'],['พ.ค','พฤษภา'],['มิ.ย','มิถุนา'],['ก.ค','กรกฎา'],['ส.ค','สิงหา'],['ก.ย','กันยา'],['ต.ค','ตุลา'],['พ.ย','พฤศจิ'],['ธ.ค','ธันวา']];
 function loadXlsx(){if(window.XLSX)return Promise.resolve();return new Promise((ok,no)=>{const sc=document.createElement('script');sc.src='/vendor/xlsx.full.min.js';sc.onload=ok;sc.onerror=()=>no(new Error('โหลดตัวอ่าน Excel ไม่ได้ ตรวจอินเทอร์เน็ต'));document.head.appendChild(sc)})}
 function sheetRows(name){const ws=IMP.wb.Sheets[name];return XLSX.utils.sheet_to_json(ws,{header:1,raw:false,defval:''}).map(r=>r.map(v=>String(v??'').trim()))}
-function guessMonth(name,rows){const txt=name+' '+rows.slice(0,3).flat().join(' ');let mi=-1;TH_MON_KEYS.forEach((ks,i)=>{if(ks.some(k=>txt.includes(k)))mi=i});if(mi<0){const m=/(\d{1,2})[\/-](\d{4})/.exec(name);if(m)mi=+m[1]-1}
-  if(mi<0){const E=['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'];const lt=txt.toLowerCase();E.forEach((k,i)=>{if(new RegExp('\\b'+k).test(lt))mi=i})}
-  let y=new Date().getFullYear();const ym=/(25\d\d|20\d\d)/.exec(txt);if(ym){y=+ym[1];if(y>2400)y-=543}return mi<0?null:y+'-'+pad(mi+1)}
-function pickSheet(name){const rows=sheetRows(name);IMP.rows=parseRoster(rows.map(r=>r.join('\t')).join('\n'));const m=guessMonth(name,rows);if(m)$('impMon').value=m;rosterPreview(IMP.rows,'ชีต "'+name+'"')}
+function guessMonth(name,rows){
+  const find=txt=>{let mi=-1;TH_MON_KEYS.forEach((ks,i)=>{if(mi<0&&ks.some(k=>txt.includes(k)||txt.includes(k.replace('.','')+' ')))mi=i});
+    if(mi<0){const lt=txt.toLowerCase();['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'].forEach((k,i)=>{if(mi<0&&new RegExp('\\b'+k).test(lt))mi=i})}
+    if(mi<0){let q=/(?<!\d)(20\d\d)[-_](\d{1,2})(?!\d)/.exec(txt);if(q&&+q[2]>=1&&+q[2]<=12)mi=+q[2]-1;else{q=/(?<!\d)(\d{1,2})[\/-](2\d{3})(?!\d)/.exec(txt);if(q&&+q[1]>=1&&+q[1]<=12)mi=+q[1]-1}}return mi};
+  const title=rows.slice(0,3).map(r=>r.filter(x=>x&&!headRole(x)&&wdOf(x)<0&&!/^\d+$/.test(x)).join(' ')).join(' ');
+  let mi=find(name+' ');if(mi<0)mi=find(title+' ');if(mi<0)return null;
+  const yr=t=>{const q=/(?<!\d)(25\d\d|20\d\d)(?!\d)/.exec(t);return q?(+q[1]>2400?+q[1]-543:+q[1]):null};let y=yr(name)||yr(title);
+  // ไฟล์ไม่บอกปี: ใช้ปีที่ทำให้เดือนนั้นใกล้วันนี้ที่สุด (ธ.ค. อัปโหลด ม.ค. = ปีหน้า)
+  if(!y){const n=new Date();y=n.getFullYear();const df=mi-n.getMonth();if(df<-6)y++;else if(df>6)y--}
+  return y+'-'+pad(mi+1)}
+function impParse(){if(!IMP.raw)return;const p=parseRows(IMP.raw,$('impMon').value);IMP.rows=p.list;rosterPreview(p.list,IMP.src,p.info)}
+function pickSheet(name){const rows=sheetRows(name),m=guessMonth(name,rows);if(m){$('impMon').value=m;tplLabels()}IMP.raw=rows;IMP.src='ชีต "'+name+'"';impParse()}
 async function readFile(f){if(!f)return;$('impMsg').textContent='';$('impPrev').textContent='กำลังอ่านไฟล์ '+f.name+'…';
   try{await loadXlsx();const buf=await f.arrayBuffer();IMP.wb=XLSX.read(buf,{type:'array'});const names=IMP.wb.SheetNames;
     // เลือกชีตของเดือนนี้ก่อน ถ้ามี
     const cur=TH_MON_KEYS[new Date().getMonth()];const def=names.find(n=>cur.some(k=>n.includes(k)))||names[0];
     $('impSheet').innerHTML=names.map(n=>`<option ${n===def?'selected':''}>${esc(n)}</option>`).join('');$('impSheetRow').hidden=names.length<2;pickSheet(def)}
   catch(e){$('impPrev').textContent='อ่านไฟล์ไม่ได้: '+e.message}}
-$('impFile').addEventListener('change',e=>readFile(e.target.files[0]));
+$('impFile').addEventListener('change',e=>{const f=e.target.files[0];readFile(f).finally(()=>{e.target.value=''})});
 $('impSheet').addEventListener('change',e=>pickSheet(e.target.value));
-$('impTxt').addEventListener('input',()=>{IMP.rows=null;const t=$('impTxt').value.trim();if(!t){$('impPrev').textContent='';$('impTbl').innerHTML='';return}rosterPreview(parseRoster(t),'ข้อความที่วาง')});
+$('impTxt').addEventListener('input',()=>{IMP.rows=IMP.raw=null;const t=$('impTxt').value;if(!t.trim()){$('impPrev').textContent='';$('impTbl').innerHTML='';return}IMP.raw=t.replace(/^\n+|\s+$/g,'').split(/\r?\n/).map(l=>l.split('\t'));IMP.src='ข้อความที่วาง';impParse()});
+$('impMon').addEventListener('change',impParse);
 $('impTpl').onclick=()=>downloadTemplate();
 const drop=$('drop');['dragenter','dragover'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.style.borderColor='#2f9e64'}));['dragleave','drop'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.style.borderColor=''}));
 drop.addEventListener('drop',e=>readFile(e.dataTransfer.files[0]));
-$('impBtn').onclick=async()=>{const m=$('impMon').value,b=$('impBr').value||S.branch;const list=IMP.rows&&IMP.rows.length?IMP.rows:parseRoster($('impTxt').value);
+// คนที่ไฟล์ไม่ใส่รหัส: ใช้รหัสเดิมในระบบถ้าชื่อเต็มตรงกัน จะได้ไม่กลายเป็นคนใหม่
+function fillIds(list,known){const M=new Map(),used=new Set(list.map(s=>s.id));for(const s of known){const n=nameKey(s.name);if(n&&!String(s.id).startsWith('X-'))M.set(n,M.has(n)&&M.get(n)!==s.id?null:s.id)}
+  return list.map(s=>{const id=String(s.id).startsWith('X-')&&M.get(nameKey(s.name));if(!id||used.has(id))return s;used.add(id);return {...s,id}})}
+function diffRoster(a,b){const A=new Map(a.map(s=>[s.id,s])),B=new Set(b.map(s=>s.id));let add=0,chg=0;for(const s of b){const o=A.get(s.id);if(!o)add++;else if(s.d.some((c,i)=>c!==(o.d[i]||'')))chg++}return {add,chg,del:a.filter(s=>!B.has(s.id)).length}}
+const whoRole=r=>r==='admin'?'HO':r==='sup'?'หัวหน้าสาขา':'';
+$('impBtn').onclick=async()=>{const m=$('impMon').value,b=$('impBr').value||S.branch;let list=IMP.rows||[];
   if(!m){$('impMsg').textContent='เลือกเดือนก่อน';return}if(!list.length){$('impMsg').textContent='ยังไม่มีข้อมูล ลากไฟล์มาวางก่อน';return}
-  $('impBtn').disabled=true;
-  try{await call({op:'set',path:P.roster(b,m),data:{month:m,branch:b,staff:list,at:Date.now()}});const a=list.slice();a.__db=1;S.rosters[b+'|'+m]=a;E.all=null;$('impMsg').textContent='✓ บันทึกตารางกะ '+m+' ของ '+brName(b)+' แล้ว '+list.length+' คน';$('impTxt').value='';IMP.rows=null;$('impPrev').textContent='';$('impTbl').innerHTML=''}
-  catch(e){$('impMsg').textContent='บันทึกไม่สำเร็จ: '+e.message}
+  $('impBtn').disabled=true;$('impMsg').textContent='กำลังตรวจกับตารางที่มีอยู่…';
+  try{const all=await eAll(b,true);list=fillIds(list,[...Object.entries(S.people[b]||{}).map(([id,p])=>({id,name:p.name})),...all.flatMap(x=>x[1])]);
+    const Er=rosterErrors(list);if(Er.length)throw new Error(Er.join(' · '));
+    const j=await call({op:'get',path:P.roster(b,m)}),old=j.exists&&Array.isArray(j.data.staff)?normStaff(j.data.staff,m):null,mine=E.dirty&&E.b===b&&E.m===m;
+    if(old||mine){const d=old&&diffRoster(old,list);
+      if(!confirm((old?brName(b)+' มีตารางกะ '+monLabel(m)+' อยู่แล้ว '+old.length+' คน'+(j.data.at?' (บันทึกล่าสุด '+shortDate(key(new Date(+j.data.at)))+' เวลา '+hm(+j.data.at)+' น.)':'')+'\n\nไฟล์ใหม่จะแทนที่ทั้งเดือน ไม่เพิ่มซ้ำ\n• กะเปลี่ยน '+d.chg+' คน\n• เพิ่มใหม่ '+d.add+' คน\n• ไม่มีในไฟล์ใหม่ (จะถูกเอาออก) '+d.del+' คน':'')+(mine?'\n\nหน้าตารางกะมีการแก้ไขที่ยังไม่ได้บันทึก ส่วนนั้นจะถูกทิ้ง':'')+'\n\nบันทึกแทนที่หรือไม่?')){$('impMsg').textContent='ยังไม่ได้บันทึก';$('impBtn').disabled=false;return}}
+    const r=await call({op:'set',path:P.roster(b,m),data:{month:m,branch:b,staff:list,by:S.role},base:j.exists?+j.data.at||0:0});
+    putRoster(b,m,{staff:list,at:r.at});E.all=null;if(E.b===b&&E.m===m){eSetDirty(false);E.m=''}
+    $('impMsg').textContent='✓ บันทึกตารางกะ '+monLabel(m)+' ของ '+brName(b)+' แล้ว '+list.length+' คน';$('impTxt').value='';$('impFile').value='';IMP.rows=IMP.raw=null;$('impPrev').textContent='';$('impTbl').innerHTML=''}
+  catch(e){$('impMsg').textContent='บันทึกไม่สำเร็จ: '+(e.code==='stale'?'มีคนบันทึกตารางเดือนนี้พร้อมกัน กดบันทึกอีกครั้งเพื่อตรวจใหม่':e.message)}
   $('impBtn').disabled=false;rosterInfo();renderLive()};
 $('brSel').addEventListener('change',()=>setBranch($('brSel').value));
 $('mLoad').onclick=loadMonitor;$('mDay').addEventListener('change',loadMonitor);$('mBr').addEventListener('change',loadMonitor);
@@ -750,23 +744,23 @@ function initShift(){
   if(!$('ePal').innerHTML){$('eInfo').checked=innerWidth>700;$('ePal').innerHTML=E_CODES.map(c=>`<button type="button" data-c="${esc(c)}" class="ec ${cKind(c)}">${esc(c)}</button>`).join('')+`<button type="button" data-c="" class="ec er" title="ยางลบ">ลบ</button><input id="eCust" placeholder="อื่น ๆ เช่น 9, W7" maxlength="4" size="8">`;eSelCode(E.code)}
   tplLabels();
   if(!E.mode)eMode('view');
-  if(E.b!==$('eBr').value||E.m!==$('eMon').value)eOpen();
+  if(E.b!==$('eBr').value||E.m!==$('eMon').value||!E.dirty)eOpen();
 }
 function eSelCode(c){E.code=c;for(const x of $('ePal').querySelectorAll('.ec'))x.setAttribute('aria-pressed',x.dataset.c===c);$('eNow').innerHTML=c?'กำลังใส่รหัส <b class="ecell '+cKind(c)+'">'+esc(c)+'</b> · คลิกหรือลากบนช่องวันที่':'กำลังใช้ <b>ยางลบ</b> · คลิกหรือลากเพื่อล้างช่อง'}
-async function eFetch(b,m){try{const j=await call({op:'get',path:P.roster(b,m)});if(j.exists&&Array.isArray(j.data.staff))return {list:normStaff(j.data.staff),db:1}}catch(e){if(/403|สิทธิ์/.test(e.message))throw e}
+async function eFetch(b,m){try{const j=await call({op:'get',path:P.roster(b,m)});if(j.exists&&Array.isArray(j.data.staff)){const a=putRoster(b,m,j.data);return {list:a.map(s=>({...s,d:s.d.slice()})),db:1,at:a.__at,fix:a.__fix}}}catch(e){throw new Error('โหลดตารางกะไม่สำเร็จ: '+e.message)}
   const loc=S.rosters[b+'|'+m];return loc&&loc.length?{list:loc.map(s=>({...s,d:s.d.slice()})),db:0}:null}
-async function eAll(b){if(E.allB===b&&E.all)return E.all;const M=new Map();
+async function eAll(b,fresh){if(!fresh&&E.allB===b&&E.all)return E.all;const M=new Map();
   for(const kk of Object.keys(S.rosters))if(kk.startsWith(b+'|')&&S.rosters[kk].length)M.set(kk.split('|')[1],S.rosters[kk]);
-  try{const j=await call({op:'list',kind:'roster',branch:b});for(const d of j.docs||[]){const m=d.path.split('/').pop();if(d.data&&Array.isArray(d.data.staff)&&d.data.staff.length)M.set(m,normStaff(d.data.staff))}}catch(e){}
+  try{const j=await call({op:'list',kind:'roster',branch:b});for(const d of j.docs||[]){const m=d.path.split('/').pop();if(d.data&&Array.isArray(d.data.staff)&&d.data.staff.length)M.set(m,normStaff(d.data.staff,m))}}catch(e){}
   try{await loadPeople(b)}catch(e){}
   E.allB=b;E.all=[...M.entries()].sort((x,y)=>x[0].localeCompare(y[0]));return E.all}
 async function eOpen(force){
   const b=$('eBr').value||S.branch,m=$('eMon').value;if(!m)return;
   if(!force&&E.dirty&&(E.b!==b||E.m!==m)&&!confirm('ตารางกะ '+E.m+' ยังไม่ได้บันทึก ต้องการเปิดเดือนอื่นโดยไม่บันทึกหรือไม่?')){$('eBr').value=E.b;$('eMon').value=E.m;return}
-  E.b=b;E.m=m;$('eMsg').textContent='กำลังโหลด…';let r=null;try{r=await eFetch(b,m)}catch(e){$('eMsg').textContent=e.message;return}
-  const all=await eAll(b);
+  E.b=b;E.m=m;$('eMsg').textContent='กำลังโหลด…';let r=null;const tk=E.tk=(E.tk||0)+1;try{r=await eFetch(b,m)}catch(e){if(tk===E.tk){$('eMsg').textContent=e.message;E.m='';E.rows=[];$('eGrid').innerHTML=$('eView').innerHTML=''}return}
+  const all=await eAll(b);if(tk!==E.tk)return;E.at=r&&r.db?r.at:0;E.fix=fixNote(r&&r.fix);
   const mk=s=>({id:String(s.id).startsWith('X-')?'':s.id,name:s.name,nick:s.nick,pos:s.pos,d:Array.from({length:31},(_,i)=>(s.d||[])[i]||'')});
-  if(r){E.rows=r.list.map(mk);E.src=r.db?'✓ ตารางที่บันทึกในระบบ':'ตารางตัวอย่างในเว็บ (ยังไม่เคยบันทึก)';$('eMsg').textContent='';eSetDirty(false)}
+  if(r){E.rows=r.list.map(mk);E.src=r.db?'✓ ตารางที่บันทึกในระบบ':'ตารางตัวอย่างในเว็บ (ยังไม่เคยบันทึก)';$('eMsg').textContent=E.fix?'⚠ '+E.fix:'';eSetDirty(false)}
   else{const base=[...all].reverse().find(([mm])=>mm<m)||all[all.length-1];
     if(base){E.rows=base[1].map(s=>({...mk(s),d:Array(31).fill('')}));E.src='เริ่มจากรายชื่อเดือน '+base[0];
       $('eMsg').textContent='เดือนนี้ยังไม่มีตารางกะ · ดึงรายชื่อและตำแหน่ง '+E.rows.length+' คน จากเดือน '+base[0]+' มาให้แล้ว ใส่กะแล้วกด บันทึก (กด "คัดลอกจากเดือนก่อน" ถ้าต้องการกะเดิมด้วย)';E.src='เริ่มจากรายชื่อเดือน '+base[0]+' · ยังไม่ได้บันทึก';eSetDirty(false)}
@@ -820,11 +814,16 @@ function eClean(){const nd=eDays();return E.rows.filter(r=>String(r.name||r.nick
 $('eSave').onclick=async()=>{const list=eClean();if(!list.length)return $('eMsg').textContent='ยังไม่มีพนักงานในตาราง';
   const noName=list.filter(s=>!s.name&&!s.nick).length;if(noName)return $('eMsg').textContent='มี '+noName+' แถวที่ไม่มีชื่อ กรอกชื่อเล่นหรือชื่อ-สกุลก่อน';
   const ids=new Map();for(const s of list)if(s.id)ids.set(s.id,(ids.get(s.id)||0)+1);const dup=[...ids].filter(([,n])=>n>1).map(([k])=>k);if(dup.length)return $('eMsg').textContent='รหัสซ้ำ: '+dup.join(', ')+' แก้ให้ไม่ซ้ำก่อนบันทึก';
-  const norm=normStaff(list),W=rosterCheck(norm).filter(w=>!/ไม่มีรหัส/.test(w));
+  const norm=normStaff(list,E.m),Er=rosterErrors(norm);if(Er.length)return $('eMsg').textContent='บันทึกไม่ได้: '+Er.join(' · ');
+  const W=rosterCheck(norm).filter(w=>!/ไม่มีรหัส/.test(w));
   if(W.length&&!confirm('พบสิ่งที่ควรตรวจ:\n'+W.join('\n')+'\n\nบันทึกต่อหรือไม่?'))return;
-  $('eMsg').textContent='กำลังบันทึก…';
-  try{await call({op:'set',path:P.roster(E.b,E.m),data:{month:E.m,branch:E.b,staff:norm,at:Date.now(),by:S.role}});const a=norm.slice();a.__db=1;S.rosters[E.b+'|'+E.m]=a;
-    E.src='✓ ตารางที่บันทึกในระบบ';E.all=null;eSetDirty(false);$('eMsg').textContent='✓ บันทึกตารางกะ '+E.m+' ของ '+brName(E.b)+' แล้ว '+norm.length+' คน';rosterInfo();renderLive()}catch(e){$('eMsg').textContent='บันทึกไม่สำเร็จ: '+e.message}};
+  const b=E.b,m=E.m;$('eMsg').textContent='กำลังบันทึก…';$('eSave').disabled=true;
+  try{const res=await call({op:'set',path:P.roster(b,m),data:{month:m,branch:b,staff:norm,by:S.role},base:E.at||0});putRoster(b,m,{staff:norm,at:res.at});E.at=res.at;E.fix='';
+    E.src='✓ ตารางที่บันทึกในระบบ';E.all=null;eSetDirty(false);$('eMsg').textContent='✓ บันทึกตารางกะ '+E.m+' ของ '+brName(E.b)+' แล้ว '+norm.length+' คน';renderView();rosterInfo();renderLive()}
+  catch(e){if(e.code==='stale'){const t='ตารางเดือนนี้ถูกบันทึกหรืออัปโหลดใหม่จาก'+(whoRole(e.info.by)||'เครื่องอื่น')+(e.info.at?' เวลา '+hm(e.info.at)+' น.':'')+' หลังจากที่คุณเปิดหน้านี้';
+      if(confirm(t+'\n\nกด OK = เปิดตารางล่าสุด (สิ่งที่แก้ค้างไว้จะหาย)\nกด Cancel = อยู่หน้านี้ต่อ')){eSetDirty(false);$('eSave').disabled=false;return eOpen(true)}
+      E.at=e.info.at||0;$('eMsg').textContent=t+' · กดบันทึกอีกครั้งถ้าต้องการใช้ของคุณแทน'}else $('eMsg').textContent='บันทึกไม่สำเร็จ: '+e.message}
+  $('eSave').disabled=false};
 async function exportStyled(list,m,brn){
   try{const r=await fetch('/templates/roster_'+m+'.xlsx',{cache:'no-store'});if(!r.ok){E.why='ไม่พบไฟล์ Template ของเดือน '+m+' ('+r.status+')';return false}const buf=new Uint8Array(await r.arrayBuffer());if(buf.length<2000)return false;
     const C_=XLSX.CFB,c=C_.read(buf,{type:'array'});const i=c.FullPaths.findIndex(p=>/xl\/worksheets\/sheet1\.xml$/.test(p));if(i<0)return false;
@@ -858,7 +857,7 @@ const rvCode=c=>!c?'':c==='F'?'cF':/^\**W/.test(c)?'cW':c==='C'?'cC':c==='V'?'cV
 function eMode(v){E.mode=v;$('eTabV').setAttribute('aria-selected',v==='view');$('eTabE').setAttribute('aria-selected',v==='edit');$('eViewBox').hidden=v!=='view';$('eEditBox').hidden=v!=='edit';$('ePrint').hidden=v!=='view';if(v==='view')renderView()}
 function renderView(){if(E.mode!=='view')return;const nd=eDays(),[y,mm]=E.m.split('-').map(Number),R=eClean();
   const saved=!E.dirty&&/บันทึกในระบบ/.test(E.src||'');
-  let h=`<div class="rvHead"><h2>ตารางกะ O2O ประจำเดือน ${TH_MON_FULL[mm-1]} ${y+543}</h2><span class="note">สาขา <b>${esc(brName(E.b))}</b> · ${R.length} คน · ${saved?'<span style="color:var(--mintInk)">✓ ตารางที่บันทึกในระบบ</span>':'<span style="color:var(--amber)">'+esc(E.dirty?'มีการแก้ไขที่ยังไม่ได้บันทึก':(E.src||'ยังไม่ได้บันทึก'))+'</span>'}</span></div>`;
+  let h=`<div class="rvHead"><h2>ตารางกะ O2O ประจำเดือน ${TH_MON_FULL[mm-1]} ${y+543}</h2><span class="note">สาขา <b>${esc(brName(E.b))}</b> · ${R.length} คน · ${saved?'<span style="color:var(--mintInk)">✓ ตารางที่บันทึกในระบบ</span>':'<span style="color:var(--amber)">'+esc(E.dirty?'มีการแก้ไขที่ยังไม่ได้บันทึก':(E.src||'ยังไม่ได้บันทึก'))+'</span>'}</span></div>`+(E.fix?`<p class="note" style="color:var(--amber);font-weight:600">⚠ ${esc(E.fix)}</p>`:'');
   if(!R.length){$('eView').innerHTML=h+'<p class="note">ยังไม่มีรายชื่อในตารางกะเดือนนี้ · ไปที่แท็บ "แก้ไข / สร้าง" เพื่อเริ่ม</p>';return}
   const SUM=[['ทำงาน',c=>startOf(c)!=null||/^W$/.test(c)],['F',c=>c==='F'],['W',c=>/^W/.test(c)],['C',c=>c==='C'],['V',c=>c==='V'],['S',c=>c==='S'],['ลา',c=>c==='ลา']];
   const days=[...Array(31)].map((_,i)=>{const ok=i<nd,w=ok?eWd(i+1):-1;return {ok,we:ok&&(w===0||w===6),w}});
@@ -883,6 +882,9 @@ $('day').value=S.day;$('mon').value=S.day.slice(0,7);$('impMon').value=nextMon()
 renderRecent();const SCAN=scanMode();if(!SCAN)login(API.code);
 setInterval(()=>{if(SCAN||!S.role)return;renderKiosk();if(!document.querySelector('dialog[open]'))renderOffice()},20000);
 setInterval(()=>{if(S.role&&S.branch&&!document.hidden)loadPeople(S.branch)},60000);
+// ตารางกะที่แก้หรืออัปโหลดจากเครื่องอื่น จะขึ้นทุกหน้าภายใน 1 นาที
+setInterval(async()=>{if(!S.role||!S.branch||document.hidden)return;const b=S.branch,t=key(new Date());const ms=[...new Set([t,addDays(t,-1),S.day].map(k=>k.slice(0,7)))];
+  if((await Promise.all(ms.map(m=>loadRoster(b,m)))).some(Boolean)&&S.branch===b){rosterInfo();renderLive()}},60000);
 setInterval(()=>{if(S.role&&!$('monitor').hidden&&!document.hidden)loadMonitor()},120000);
 setInterval(()=>{const n=new Date();$('clock').textContent=pad(n.getHours())+':'+pad(n.getMinutes())},1000);
 }

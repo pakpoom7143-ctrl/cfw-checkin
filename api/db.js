@@ -1,6 +1,7 @@
 // API กลางระหว่างหน้าเว็บกับ Supabase
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import { normStaff, repairStaff, aliasRows } from '../lib/roster.js';
 // สิทธิ์: admin (ACCESS_CODE ใน Vercel = HO) | sup (PIN หัวหน้าสาขา) | kiosk (PIN จุดลงเวลาของสาขา)
 const URL_ = (process.env.SUPABASE_URL || '').replace(/\/$/, '');
 const KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
@@ -49,13 +50,38 @@ const qrTok = (br, s) => crypto.createHmac('sha256', KEY + '|qr').update(br + '|
 function qrOk(br, t) { const s = slotOf(Date.now()); for (let i = 0; i <= 4; i++) if (t === qrTok(br, s - i)) return true; return false; }
 async function getRoster(br, m) {
   const d = await getDoc(`b/${br}/roster/${m}`);
-  if (d && Array.isArray(d.staff)) return d.staff.map(x => ({ ...x, id: String(x.id ?? '').trim().replace(/\.0+$/, ''), d: (x.d || []).map(c => { const v = String(c ?? '').trim(); return /^\d+(\.0+)?$/.test(v) ? String(+v) : v; }) }));
+  if (d && Array.isArray(d.staff)) return normStaff(d.staff, m);
   return br === 'cfw' && m === '2026-12' && Array.isArray(DEF_ROSTER) ? DEF_ROSTER : [];
+}
+// ตารางที่เคยบันทึกแบบคอลัมน์เลื่อน: ส่งออกแบบซ่อมแล้ว พร้อม fix บอกหน้าเว็บให้เตือนอัปโหลดใหม่
+function fixRoster(d, m) {
+  if (!d || !Array.isArray(d.staff)) return d;
+  const { list, fix } = repairStaff(d.staff, m);
+  return { ...d, staff: list, ...(fix ? { fix } : {}) };
+}
+// รหัสผิดที่เคยใช้เช็คอิน -> รหัสพนักงานจริง (ตารางที่บันทึกใหม่เก็บ alias ไว้ในตัว ตารางเก่าคำนวณครั้งเดียวต่อเวอร์ชัน)
+const AL = new Map();
+async function aliasOf(br, m) {
+  const p = `b/${br}/roster/${m}`, c = AL.get(p), now = Date.now();
+  if (c && now - c.t < 60000) return c.alias;
+  const rows = await sb('kv?select=at:data->>at,alias:data->alias&path=eq.' + encodeURIComponent(p));
+  const r = rows && rows[0], at = r ? String(r.at || '') : null;
+  let alias = null;
+  if (r && r.alias) alias = r.alias;
+  else if (r && c && c.at === at) alias = c.alias;
+  else if (r) alias = repairStaff(((await getDoc(p)) || {}).staff, m).alias;
+  AL.set(p, { t: now, at, alias });
+  return alias;
+}
+async function fixAtt(path, d) {
+  if (!d || !d.rows) return d;
+  const [, br, , k] = path.split('/');
+  return { ...d, rows: aliasRows(d.rows, await aliasOf(br, k.slice(0, 7))) };
 }
 async function getMany(paths) {
   if (!paths.length) return {};
   const rows = await sb('kv?select=path,data&path=in.(' + paths.map(p => encodeURIComponent('"' + p + '"')).join(',') + ')');
-  const o = {}; for (const r of rows || []) o[r.path] = r.data; return o;
+  const o = {}; for (const r of rows || []) o[r.path] = await fixAtt(r.path, r.data); return o;
 }
 // ดูว่ากดครั้งนี้คือ เข้างาน หรือ ออกงาน (เหมือนหน้าจุดลงเวลา)
 async function personState(br, emp, now) {
@@ -201,7 +227,14 @@ export default async function handler(req, res) {
     }
     if (b.op === 'get') {
       if (!PATH_RE.test(b.path || '') || !canRead(u, b.path)) return res.status(403).json({ error: 'ไม่มีสิทธิ์' });
+      const [, , kind, sub] = b.path.split('/');
+      if (kind === 'roster' && b.at) { // หน้าเว็บมีตารางอยู่แล้ว ถามแค่ว่ามีของใหม่กว่าไหม
+        const v = await sb('kv?select=at:data->>at&path=eq.' + encodeURIComponent(b.path));
+        if (v && v[0] && +v[0].at === +b.at) return res.json({ exists: true, same: true });
+      }
       let data = await getDoc(b.path);
+      if (kind === 'roster') data = fixRoster(data, sub);
+      if (kind === 'att') data = await fixAtt(b.path, data);
       if (b.path === 'g/branches' && data && u.role !== 'admin') data = { list: (data.list || []).filter(x => x.id === u.branch).map(publicBranch) };
       return res.json(data ? { exists: true, data } : { exists: false });
     }
@@ -209,6 +242,22 @@ export default async function handler(req, res) {
       if (!PATH_RE.test(b.path || '') || typeof b.data !== 'object' || !b.data) return res.status(400).json({ error: 'bad request' });
       if (!canWrite(u, b.path)) return res.status(403).json({ error: 'ไม่มีสิทธิ์แก้ไข' });
       if (JSON.stringify(b.data).length > 300000) return res.status(413).json({ error: 'too large' });
+      const [, br, kind, sub] = b.path.split('/');
+      if (kind === 'roster') {
+        if (b.op !== 'set' || !Array.isArray(b.data.staff) || !b.data.staff.length) return res.status(400).json({ error: 'ตารางกะว่าง' });
+        const cur = await getDoc(b.path), cat = +(cur || {}).at || 0;
+        // base = เวลาบันทึกของตารางที่หน้าเว็บเปิดอยู่ ถ้าไม่ตรงแปลว่ามีคนบันทึกใหม่ไปแล้ว ห้ามทับเงียบ ๆ
+        if (b.base !== undefined && cur && cat !== +b.base) return res.status(409).json({ error: 'มีคนบันทึกตารางนี้ใหม่ไปแล้ว', code: 'stale', at: cat, by: cur.by || '' });
+        const inc = repairStaff(b.data.staff, sub), staff = normStaff(inc.list, sub), ids = new Set(staff.map(s => s.id));
+        if (ids.size !== staff.length) return res.status(400).json({ error: 'มีรหัสพนักงานซ้ำในตาราง แก้ให้ไม่ซ้ำก่อนบันทึก' });
+        const alias = { ...((cur || {}).alias || {}), ...(cur ? repairStaff(cur.staff, sub).alias : {}), ...inc.alias };
+        for (const a of Object.keys(alias)) if (ids.has(a)) delete alias[a];
+        const at = Math.max(Date.now(), cat + 1);
+        if (cur) await setDoc(`b/${br}/rosterbak/${sub}`, cur); // สำเนาฉบับก่อนหน้า 1 ชุด
+        await setDoc(b.path, { month: sub, branch: br, staff, alias, at, by: u.role });
+        AL.delete(b.path);
+        return res.json({ ok: true, at });
+      }
       await (b.op === 'set' ? setDoc(b.path, b.data) : merge(b.path, b.data));
       return res.json({ ok: true });
     }
@@ -219,11 +268,14 @@ export default async function handler(req, res) {
       let q = 'kv?select=path,data&path=like.b/' + br + '/' + kind + '/*';
       if (/^\d{4}-\d{2}$/.test(b.month || '')) q += kind === 'att' ? '&data->>m=eq.' + b.month : '&path=like.*' + b.month;
       const rows = await sb(q);
-      return res.json({ docs: rows.map(r => ({ path: r.path, data: r.data })) });
+      const docs = [];
+      if (kind === 'att') await Promise.all([...new Set(rows.map(r => { const q = r.path.split('/'); return q[1] + '|' + q[3].slice(0, 7); }))].map(x => aliasOf(...x.split('|'))));
+      for (const r of rows) docs.push({ path: r.path, data: kind === 'att' ? await fixAtt(r.path, r.data) : fixRoster(r.data, r.path.split('/').pop()) });
+      return res.json({ docs });
     }
     if (b.op === 'punch') {
       // ลงเวลาเข้า/ออก: เวลาใช้นาฬิกาเซิร์ฟเวอร์ และตรวจพื้นที่สาขา (ถ้าเปิดไว้)
-      const br = String(b.branch || ''), k = String(b.k || ''), emp = String(b.emp || ''), act = b.act;
+      const br = String(b.branch || ''), k = String(b.k || ''), act = b.act; let emp = String(b.emp || '');
       if (u.role !== 'admin' && br !== u.branch) return res.status(403).json({ error: 'ไม่มีสิทธิ์ลงเวลาให้สาขาอื่น' });
       if (!/^\d{4}-\d{2}-\d{2}$/.test(k) || !EMP_RE.test(emp) || !['in', 'out', 'bs', 'be'].includes(act)) return res.status(400).json({ error: 'bad request' });
       const t = Date.now();
@@ -241,7 +293,8 @@ export default async function handler(req, res) {
         geo = { d: Math.round(d), acc: Math.round(Number(g.acc) || 0) };
       }
       const path = `b/${br}/att/${k}`;
-      const cur = (((await getDoc(path)) || {}).rows || {})[emp] || {};
+      emp = ((await aliasOf(br, k.slice(0, 7))) || {})[emp] || emp; // หน้าจอที่ยังเปิดตารางเก่าค้างอยู่
+      const cur = (((await fixAtt(path, await getDoc(path))) || {}).rows || {})[emp] || {};
       if (act === 'in' && cur.in) return res.status(409).json({ error: 'เช็คอินไปแล้วเวลา ' + new Date(cur.in).toLocaleTimeString('th-TH', { timeZone: 'Asia/Bangkok', hour: '2-digit', minute: '2-digit' }) });
       if (act !== 'in' && (!cur.in || cur.out)) return res.status(409).json({ error: cur.out ? 'เช็คเอาท์ไปแล้ว' : 'ยังไม่ได้เช็คอิน' });
       if (act === 'bs' && cur.bs) return res.status(409).json({ error: 'พักไปแล้ว' });
