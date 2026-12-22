@@ -102,6 +102,8 @@ async function personState(br, emp, now) {
   let d = null;
   for (const k of [t, y]) { const r = rowOf(k); if (r && r.in && !r.out) { const h = startOf(codeOf(k)); const en = h == null ? r.in + len * 36e5 : sStart(k, h) + len * 36e5; if (now < en + 3 * 36e5 && (k === t || tst == null || now < tst - 2 * 36e5)) { d = { act: 'out', k, h, r }; break; } } }
   if (!d) for (const k of [t, y]) { const h = startOf(codeOf(k)); if (h == null) continue; const s0 = sStart(k, h); if (now >= s0 - 4 * 36e5 && now <= s0 + len * 36e5) { const r = rowOf(k); d = r && r.in && r.out ? { act: 'done', k, h, r } : { act: 'in', k, h, r }; break; } }
+  // ไม่มีกะในตาราง (รายวัน) กะข้ามคืนที่ลงครบแล้ว: ยังไม่พ้นช่วงกะ = จบแล้ว ไม่เปิดรอบใหม่
+  if (!d && tst == null && !(rowOf(t) || {}).in) { const r = rowOf(y); if (r && r.in && r.out && startOf(codeOf(y)) == null && now <= r.in + len * 36e5) d = { act: 'done', k: y, h: null, r }; }
   if (!d) { const r = rowOf(t); d = r && r.in && r.out ? { act: 'done', k: t, h: null, r } : { act: 'in', k: t, h: null, r }; }
   const prof = ((ppl || {}).list || {})[emp] || null;
   return { ...d, len, grace, staff, prof, codeOf };
