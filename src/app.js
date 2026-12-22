@@ -41,7 +41,7 @@ const P={att:(b,k)=>'b/'+b+'/att/'+k,roster:(b,m)=>'b/'+b+'/roster/'+m};
 /* ---------- roster & days ---------- */
 const rosterFor=(b,k)=>S.rosters[b+'|'+k.slice(0,7)]||null;
 // เก็บตารางจากฐานข้อมูล: __at = เวลาบันทึกล่าสุด ใช้ถามเซิร์ฟเวอร์ว่ามีของใหม่กว่าไหม
-function putRoster(b,m,data){const a=normStaff(data.staff,m);a.__db=1;a.__at=+data.at||0;a.__fix=data.fix||null;a.__links=data.links||null;a.__t=Date.now();S.rosters[b+'|'+m]=a;return a}
+function putRoster(b,m,data){const a=normStaff(data.staff,m);a.__db=1;a.__at=+data.at||0;a.__fix=data.fix||null;a.__links=data.links||null;a.__dups=data.dups||null;a.__t=Date.now();S.rosters[b+'|'+m]=a;return a}
 async function loadRoster(b,m){const c=S.rosters[b+'|'+m];try{const j=await call({op:'get',path:P.roster(b,m),...(c&&c.__db&&!(Date.now()-c.__t>6e5&&c.some(s=>String(s.id).startsWith('X-')))?{at:c.__at}:{})});if(j.same)return false;if(j.exists&&Array.isArray(j.data.staff)){putRoster(b,m,j.data);return true}}catch(e){}return false}
 async function loadPeople(b){try{const j=await call({op:'get',path:'b/'+b+'/people'});S.people[b]=j.exists?(j.data.list||{}):{}}catch(e){}}
 const TYPES=['ประจำ','สัญญา','รายวัน'];
@@ -753,7 +753,7 @@ function initShift(){
 }
 function eSelCode(c){E.code=c;for(const x of $('ePal').querySelectorAll('.ec'))x.setAttribute('aria-pressed',x.dataset.c===c);$('eNow').innerHTML=c?'กำลังใส่รหัส <b class="ecell '+cKind(c)+'">'+esc(c)+'</b> · คลิกหรือลากบนช่องวันที่':'กำลังใช้ <b>ยางลบ</b> · คลิกหรือลากเพื่อล้างช่อง'}
 const linkNote=r=>{const L=r&&r.links?Object.values(r.links):[];return L.length?'จับคู่รหัสให้ '+L.length+' คนที่ช่องรหัสว่าง จากชื่อเล่นที่ลงทะเบียนตอนสแกน QR: '+L.map(id=>((r.list.find(s=>s.id===id)||{}).nick||'')+' = '+id).join(', ')+' ตรวจแล้วกดบันทึกเพื่อยืนยัน ถ้าไม่ถูกให้แก้รหัส':''};
-async function eFetch(b,m){try{const j=await call({op:'get',path:P.roster(b,m)});if(j.exists&&Array.isArray(j.data.staff)){const a=putRoster(b,m,j.data);return {list:a.map(s=>({...s,d:s.d.slice()})),db:1,at:a.__at,fix:a.__fix,links:a.__links}}}catch(e){throw new Error('โหลดตารางกะไม่สำเร็จ: '+e.message)}
+async function eFetch(b,m){try{const j=await call({op:'get',path:P.roster(b,m)});if(j.exists&&Array.isArray(j.data.staff)){const a=putRoster(b,m,j.data);return {list:a.map(s=>({...s,d:s.d.slice()})),db:1,at:a.__at,fix:a.__fix,links:a.__links,dups:a.__dups}}}catch(e){throw new Error('โหลดตารางกะไม่สำเร็จ: '+e.message)}
   const loc=S.rosters[b+'|'+m];return loc&&loc.length?{list:loc.map(s=>({...s,d:s.d.slice()})),db:0}:null}
 async function eAll(b,fresh){if(!fresh&&E.allB===b&&E.all)return E.all;const M=new Map();
   for(const kk of Object.keys(S.rosters))if(kk.startsWith(b+'|')&&S.rosters[kk].length)M.set(kk.split('|')[1],S.rosters[kk]);
@@ -764,7 +764,7 @@ async function eOpen(force){
   const b=$('eBr').value||S.branch,m=$('eMon').value;if(!m)return;
   if(!force&&E.dirty&&(E.b!==b||E.m!==m)&&!confirm('ตารางกะ '+E.m+' ยังไม่ได้บันทึก ต้องการเปิดเดือนอื่นโดยไม่บันทึกหรือไม่?')){$('eBr').value=E.b;$('eMon').value=E.m;return}
   E.b=b;E.m=m;$('eMsg').textContent='กำลังโหลด…';let r=null;const tk=E.tk=(E.tk||0)+1;try{r=await eFetch(b,m)}catch(e){if(tk===E.tk){$('eMsg').textContent=e.message;E.m='';E.rows=[];$('eGrid').innerHTML=$('eView').innerHTML=''}return}
-  const all=await eAll(b);if(tk!==E.tk)return;E.at=r&&r.db?r.at:0;E.fix=[fixNote(r&&r.fix),linkNote(r)].filter(Boolean).join(' · ');
+  const all=await eAll(b);if(tk!==E.tk)return;E.at=r&&r.db?r.at:0;E.fix=[fixNote(r&&r.fix),dupNote(r&&r.dups),linkNote(r)].filter(Boolean).join(' · ');
   const mk=s=>({id:String(s.id).startsWith('X-')?'':s.id,name:s.name,nick:s.nick,pos:s.pos,d:Array.from({length:31},(_,i)=>(s.d||[])[i]||'')});
   if(r){E.rows=r.list.map(mk);E.src=r.db?'✓ ตารางที่บันทึกในระบบ':'ตารางตัวอย่างในเว็บ (ยังไม่เคยบันทึก)';$('eMsg').textContent=E.fix?'⚠ '+E.fix:'';eSetDirty(false)}
   else{const base=[...all].reverse().find(([mm])=>mm<m)||all[all.length-1];

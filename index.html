@@ -531,6 +531,22 @@ function normStaff(list,m){if(!Array.isArray(list))return list;const used=new Se
     if(!id){const b='X-'+nick;id=b;for(let i=2;used.has(id);i++)id=b+'-'+i}used.add(id);
     return {id,name,nick,pos:normPos(s.pos),d:Array.from({length:31},(_,i)=>normCode((s.d||[])[i]))}})}
 
+/* ---------- รหัสเดียวกันหลายแถว ---------- */
+// ตารางที่บันทึกไว้ก่อนมีการกันรหัสซ้ำ: ชื่อมาจากแถวหนึ่งแต่กะมาจากอีกแถว
+// คนเดียวกัน = รวมแถว (แถวล่างชนะ) · คนละคน = เจ้าของคือคนที่ชื่อเล่นตรงกับทะเบียน QR ถ้าบอกไม่ได้ใช้แถวล่างสุด คนอื่นถือว่ายังไม่มีรหัส
+function splitDups(list,people){const g=new Map();for(const s of list)g.set(s.id,[...(g.get(s.id)||[]),s]);
+  const dups=[],out=new Map(),used=new Set(g.keys());
+  for(const [id,rows] of g){if(rows.length<2)continue;const p=(people||{})[id],names=[...new Set(rows.map(s=>nameKey(s.name)))];
+    const hit=p?rows.filter(s=>nickKey(s.nick)===nickKey(p.nick)||(p.name&&nameKey(p.name)===nameKey(s.name))):[],own=names.length===1?rows[rows.length-1]:hit.length&&new Set(hit.map(s=>nameKey(s.name))).size===1?hit[hit.length-1]:rows[rows.length-1];
+    const mine=rows.filter(s=>nameKey(s.name)===nameKey(own.name)),d=own.d.map((_,i)=>mine.reduce((a,s)=>s.d[i]||a,''));
+    for(const s of rows){if(s===own)out.set(s,{...s,d});else if(mine.includes(s))out.set(s,null);else{const b='X-'+(s.nick||s.name);let x=b;for(let i=2;used.has(x);i++)x=b+'-'+i;used.add(x);out.set(s,{...s,id:x})}}
+    dups.push({id,owner:own.nick||own.name,sure:names.length===1||hit.length>0,same:names.length===1,rows:rows.map(s=>({n:list.indexOf(s)+1,nick:s.nick,name:s.name}))})}
+  return {list:list.map(s=>out.has(s)?out.get(s):s).filter(Boolean),dups}}
+const dupNote=D=>(D||[]).map(x=>'รหัส '+x.id+' มีหลายแถว: '+x.rows.map(r=>'ลำดับ '+r.n+' '+r.nick+' ('+r.name+')').join(', ')+(x.same?' ระบบใช้กะของแถวล่างสุด':' ระบบให้เป็นรหัสของ '+x.owner+' ส่วนคนอื่นยังไม่มีรหัส ใส่รหัสที่ถูกต้องแล้วกดบันทึก')).join(' · ');
+const needPeople=staff=>{const ids=(staff||[]).map(s=>normId(s.id));return ids.some(x=>!x||x.startsWith('X-'))||new Set(ids).size!==ids.length};
+// ตารางที่พร้อมใช้: ซ่อมคอลัมน์ -> แยกรหัสซ้ำ -> จับคู่คนที่ไม่มีรหัส (เซิร์ฟเวอร์ใช้ตัวนี้ทุกครั้งที่อ่าน)
+function resolveStaff(staff,m,people){const a=splitDups(normStaff(staff,m),people),b=linkIds(a.list,people);return {list:b.list,links:b.links,dups:a.dups}}
+
 /* ---------- คนในตารางที่ช่องรหัสว่าง ---------- */
 // คนสแกน QR ลงทะเบียนด้วยรหัสจริง + ชื่อเล่น แต่ตารางกะไม่มีรหัส ระบบเลยเห็นเป็นคนละคน (การ์ดขาวทั้งที่มาแล้ว)
 // จับคู่เฉพาะเมื่อชื่อเล่นตรงกันและมีคนเดียวทั้งสองฝั่ง และตำแหน่งไม่ขัดกัน นอกนั้นไม่เดา
@@ -643,7 +659,7 @@ const P={att:(b,k)=>'b/'+b+'/att/'+k,roster:(b,m)=>'b/'+b+'/roster/'+m};
 /* ---------- roster & days ---------- */
 const rosterFor=(b,k)=>S.rosters[b+'|'+k.slice(0,7)]||null;
 // เก็บตารางจากฐานข้อมูล: __at = เวลาบันทึกล่าสุด ใช้ถามเซิร์ฟเวอร์ว่ามีของใหม่กว่าไหม
-function putRoster(b,m,data){const a=normStaff(data.staff,m);a.__db=1;a.__at=+data.at||0;a.__fix=data.fix||null;a.__links=data.links||null;a.__t=Date.now();S.rosters[b+'|'+m]=a;return a}
+function putRoster(b,m,data){const a=normStaff(data.staff,m);a.__db=1;a.__at=+data.at||0;a.__fix=data.fix||null;a.__links=data.links||null;a.__dups=data.dups||null;a.__t=Date.now();S.rosters[b+'|'+m]=a;return a}
 async function loadRoster(b,m){const c=S.rosters[b+'|'+m];try{const j=await call({op:'get',path:P.roster(b,m),...(c&&c.__db&&!(Date.now()-c.__t>6e5&&c.some(s=>String(s.id).startsWith('X-')))?{at:c.__at}:{})});if(j.same)return false;if(j.exists&&Array.isArray(j.data.staff)){putRoster(b,m,j.data);return true}}catch(e){}return false}
 async function loadPeople(b){try{const j=await call({op:'get',path:'b/'+b+'/people'});S.people[b]=j.exists?(j.data.list||{}):{}}catch(e){}}
 const TYPES=['ประจำ','สัญญา','รายวัน'];
@@ -1355,7 +1371,7 @@ function initShift(){
 }
 function eSelCode(c){E.code=c;for(const x of $('ePal').querySelectorAll('.ec'))x.setAttribute('aria-pressed',x.dataset.c===c);$('eNow').innerHTML=c?'กำลังใส่รหัส <b class="ecell '+cKind(c)+'">'+esc(c)+'</b> · คลิกหรือลากบนช่องวันที่':'กำลังใช้ <b>ยางลบ</b> · คลิกหรือลากเพื่อล้างช่อง'}
 const linkNote=r=>{const L=r&&r.links?Object.values(r.links):[];return L.length?'จับคู่รหัสให้ '+L.length+' คนที่ช่องรหัสว่าง จากชื่อเล่นที่ลงทะเบียนตอนสแกน QR: '+L.map(id=>((r.list.find(s=>s.id===id)||{}).nick||'')+' = '+id).join(', ')+' ตรวจแล้วกดบันทึกเพื่อยืนยัน ถ้าไม่ถูกให้แก้รหัส':''};
-async function eFetch(b,m){try{const j=await call({op:'get',path:P.roster(b,m)});if(j.exists&&Array.isArray(j.data.staff)){const a=putRoster(b,m,j.data);return {list:a.map(s=>({...s,d:s.d.slice()})),db:1,at:a.__at,fix:a.__fix,links:a.__links}}}catch(e){throw new Error('โหลดตารางกะไม่สำเร็จ: '+e.message)}
+async function eFetch(b,m){try{const j=await call({op:'get',path:P.roster(b,m)});if(j.exists&&Array.isArray(j.data.staff)){const a=putRoster(b,m,j.data);return {list:a.map(s=>({...s,d:s.d.slice()})),db:1,at:a.__at,fix:a.__fix,links:a.__links,dups:a.__dups}}}catch(e){throw new Error('โหลดตารางกะไม่สำเร็จ: '+e.message)}
   const loc=S.rosters[b+'|'+m];return loc&&loc.length?{list:loc.map(s=>({...s,d:s.d.slice()})),db:0}:null}
 async function eAll(b,fresh){if(!fresh&&E.allB===b&&E.all)return E.all;const M=new Map();
   for(const kk of Object.keys(S.rosters))if(kk.startsWith(b+'|')&&S.rosters[kk].length)M.set(kk.split('|')[1],S.rosters[kk]);
@@ -1366,7 +1382,7 @@ async function eOpen(force){
   const b=$('eBr').value||S.branch,m=$('eMon').value;if(!m)return;
   if(!force&&E.dirty&&(E.b!==b||E.m!==m)&&!confirm('ตารางกะ '+E.m+' ยังไม่ได้บันทึก ต้องการเปิดเดือนอื่นโดยไม่บันทึกหรือไม่?')){$('eBr').value=E.b;$('eMon').value=E.m;return}
   E.b=b;E.m=m;$('eMsg').textContent='กำลังโหลด…';let r=null;const tk=E.tk=(E.tk||0)+1;try{r=await eFetch(b,m)}catch(e){if(tk===E.tk){$('eMsg').textContent=e.message;E.m='';E.rows=[];$('eGrid').innerHTML=$('eView').innerHTML=''}return}
-  const all=await eAll(b);if(tk!==E.tk)return;E.at=r&&r.db?r.at:0;E.fix=[fixNote(r&&r.fix),linkNote(r)].filter(Boolean).join(' · ');
+  const all=await eAll(b);if(tk!==E.tk)return;E.at=r&&r.db?r.at:0;E.fix=[fixNote(r&&r.fix),dupNote(r&&r.dups),linkNote(r)].filter(Boolean).join(' · ');
   const mk=s=>({id:String(s.id).startsWith('X-')?'':s.id,name:s.name,nick:s.nick,pos:s.pos,d:Array.from({length:31},(_,i)=>(s.d||[])[i]||'')});
   if(r){E.rows=r.list.map(mk);E.src=r.db?'✓ ตารางที่บันทึกในระบบ':'ตารางตัวอย่างในเว็บ (ยังไม่เคยบันทึก)';$('eMsg').textContent=E.fix?'⚠ '+E.fix:'';eSetDirty(false)}
   else{const base=[...all].reverse().find(([mm])=>mm<m)||all[all.length-1];

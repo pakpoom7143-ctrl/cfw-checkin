@@ -1,7 +1,7 @@
 // API กลางระหว่างหน้าเว็บกับ Supabase
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import { normStaff, repairStaff, aliasRows, linkIds, nameKey } from '../lib/roster.js';
+import { normStaff, repairStaff, aliasRows, resolveStaff, needPeople, nameKey } from '../lib/roster.js';
 // สิทธิ์: admin (ACCESS_CODE ใน Vercel = HO) | sup (PIN หัวหน้าสาขา) | kiosk (PIN จุดลงเวลาของสาขา)
 const URL_ = (process.env.SUPABASE_URL || '').replace(/\/$/, '');
 const KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
@@ -50,17 +50,17 @@ const qrTok = (br, s) => crypto.createHmac('sha256', KEY + '|qr').update(br + '|
 function qrOk(br, t) { const s = slotOf(Date.now()); for (let i = 0; i <= 4; i++) if (t === qrTok(br, s - i)) return true; return false; }
 async function getRoster(br, m) {
   const d = await getDoc(`b/${br}/roster/${m}`);
-  if (d && Array.isArray(d.staff)) return linkIds(normStaff(d.staff, m), await peopleFor(br, d.staff)).list;
+  if (d && Array.isArray(d.staff)) return resolveStaff(d.staff, m, await peopleFor(br, d.staff)).list;
   return br === 'cfw' && m === '2026-12' && Array.isArray(DEF_ROSTER) ? DEF_ROSTER : [];
 }
 // ตารางที่เคยบันทึกแบบคอลัมน์เลื่อน: ส่งออกแบบซ่อมแล้ว พร้อม fix บอกหน้าเว็บให้เตือนอัปโหลดใหม่
-async function peopleFor(br, staff) { // อ่านทะเบียนคนเฉพาะเมื่อมีคนที่ช่องรหัสว่าง
-  return staff.some(s => !s.id || String(s.id).startsWith('X-')) ? ((await getDoc(`b/${br}/people`)) || {}).list : null;
+async function peopleFor(br, staff) { // อ่านทะเบียนคนเฉพาะเมื่อมีช่องรหัสว่างหรือรหัสซ้ำ
+  return needPeople(staff) ? ((await getDoc(`b/${br}/people`)) || {}).list : null;
 }
 async function fixRoster(d, m, br) {
   if (!d || !Array.isArray(d.staff)) return d;
-  const { fix } = repairStaff(d.staff, m), q = linkIds(normStaff(d.staff, m), await peopleFor(br, d.staff));
-  return { ...d, staff: q.list, ...(fix ? { fix } : {}), ...(Object.keys(q.links).length ? { links: q.links } : {}) };
+  const { fix } = repairStaff(d.staff, m), q = resolveStaff(d.staff, m, await peopleFor(br, d.staff));
+  return { ...d, staff: q.list, ...(fix ? { fix } : {}), ...(Object.keys(q.links).length ? { links: q.links } : {}), ...(q.dups.length ? { dups: q.dups } : {}) };
 }
 // รหัสผิดที่เคยใช้เช็คอิน -> รหัสพนักงานจริง (ตารางที่บันทึกใหม่เก็บ alias ไว้ในตัว ตารางเก่าคำนวณครั้งเดียวต่อเวอร์ชัน)
 const AL = new Map();
@@ -72,7 +72,7 @@ async function aliasOf(br, m) {
   let base = null, staff = [];
   if (r && c && c.at === at) ({ base, staff } = c);
   else if (r) { const s = ((await getDoc(p)) || {}).staff || []; base = r.alias || repairStaff(s, m).alias; staff = normStaff(s, m); }
-  const alias = r ? { ...linkIds(staff, await peopleFor(br, staff)).links, ...base } : null;
+  const alias = r ? { ...resolveStaff(staff, m, await peopleFor(br, staff)).links, ...base } : null;
   AL.set(p, { t: now, at, alias, base, staff });
   return alias;
 }
@@ -255,7 +255,7 @@ export default async function handler(req, res) {
         if (ids.size !== staff.length) return res.status(400).json({ error: 'มีรหัสพนักงานซ้ำในตาราง แก้ให้ไม่ซ้ำก่อนบันทึก' });
         const alias = { ...((cur || {}).alias || {}), ...(cur ? repairStaff(cur.staff, sub).alias : {}), ...inc.alias };
         // คนที่เคยไม่มีรหัสแล้วเพิ่งใส่รหัส: เวลาที่ลงไว้เดิมตามไปที่รหัสจริง
-        if (cur) for (const o of normStaff(cur.staff, sub)) if (o.id.startsWith('X-')) { const c = staff.filter(s => nameKey(s.name) && nameKey(s.name) === nameKey(o.name)); if (c.length === 1 && c[0].id !== o.id) alias[o.id] = c[0].id; }
+        if (cur) for (const o of resolveStaff(cur.staff, sub, null).list) if (o.id.startsWith('X-')) { const c = staff.filter(s => nameKey(s.name) && nameKey(s.name) === nameKey(o.name)); if (c.length === 1 && c[0].id !== o.id) alias[o.id] = c[0].id; }
         for (const a of Object.keys(alias)) if (ids.has(a)) delete alias[a];
         const at = Math.max(Date.now(), cat + 1);
         if (cur) await setDoc(`b/${br}/rosterbak/${sub}`, cur); // สำเนาฉบับก่อนหน้า 1 ชุด

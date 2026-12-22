@@ -1,7 +1,7 @@
 // รัน: node --test test/*.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseRows, repairStaff, normStaff, aliasRows, rosterErrors, linkIds } from '../lib/roster.js';
+import { parseRows, repairStaff, normStaff, aliasRows, rosterErrors, linkIds, resolveStaff } from '../lib/roster.js';
 
 const EN = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'], r = (n, f) => Array.from({ length: n }, (_, i) => f(i));
 const days = p => r(31, i => i % 7 === p ? 'F' : String(4 + (i % 3)));
@@ -51,4 +51,16 @@ test('จับคู่คนไม่มีรหัสกับทะเบ�
   const q = linkIds(L, { 20440001: { nick: 'นัท', pos: 'Picker' }, 20440002: { nick: 'ปู' }, 20440003: { nick: 'แป้ง', pos: 'Picker' } });
   assert.deepEqual(q.links, { 'X-นัท': '20440001' });
   assert.deepEqual(linkIds(L, { 1: { nick: 'นัท' }, 2: { nick: 'นัท' } }).links, {});
+});
+test('รหัสซ้ำที่บันทึกไว้แล้ว: กะต้องเป็นของเจ้าของแถว ไม่ปนกัน', () => {
+  const S = [{ id: '20351493', name: 'คนกะดึก', nick: 'ดึก', pos: 'Picker', d: Array(31).fill('21') }, { id: '20351493', name: 'นุช', nick: 'ตุ๊กตา', pos: 'Admin', d: Array(31).fill('5') }];
+  for (const L of [S, [...S].reverse()]) {
+    const q = resolveStaff(L, '2026-12', { 20351493: { nick: 'ตุ๊กตา' }, 20440001: { nick: 'ดึก' } });
+    assert.equal(q.list.find(s => s.nick === 'ตุ๊กตา').id, '20351493'); assert.equal(q.list.find(s => s.id === '20351493').d[21], '5');
+    assert.equal(q.list.find(s => s.nick === 'ดึก').id, '20440001'); assert.equal(q.dups.length, 1);
+  }
+  const u = resolveStaff(S, '2026-12', null).list;
+  assert.deepEqual(u.map(s => [s.id, s.nick, s.d[0]]), [['X-ดึก', 'ดึก', '21'], ['20351493', 'ตุ๊กตา', '5']]);
+  const same = resolveStaff([{ ...S[0], name: 'นุช' }, S[1]], '2026-12', null);
+  assert.deepEqual([same.list.length, same.list[0].d[21]], [1, '5']);
 });
