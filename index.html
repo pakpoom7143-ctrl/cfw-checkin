@@ -792,8 +792,8 @@ function renderKiosk(){
   list.sort((a,b)=>(a.h??99)-(b.h??99)||a.s.nick.localeCompare(b.s.nick,'th'));
   const fit=t=>{const n=String(t).length;return n>22?'fs3':n>14?'fs2':''};
   $('tiles').innerHTML=list.map(o=>`<button class="tile ${o.out?'out':o.in?'in':''}" data-id="${esc(o.s.id)}" title="${esc(o.s.name+' · '+o.s.pos)}"><b class="${fit(o.s.nick)}">${esc(o.s.nick)}</b><i class="${fit(o.s.pos)}">${esc(o.s.pos||o.pos)}</i><i>${o.h!=null?'กะ '+pad(o.h)+':00–'+pad((o.h+LEN())%24)+':00':esc(o.code||'-')}</i>${o.in?`<i>เข้า ${hm(o.in)}${o.out?' · ออก '+hm(o.out):''}${o.isLate?' · สาย '+o.late+' น.':''}</i>`:''}</button>`).join('');
-  $('tileHead').textContent=q?'ผลค้นหา “'+$('q').value.trim()+'”':'ตารางกะ'+thDate(k)+' · '+(all?'ทุกกะ':(gg?gg.name:''))+' · '+list.length+' คน';
-  $('tileHint').textContent=q?'ค้นจากพนักงานทั้งหมดของสาขา':(list.length?'สีน้ำเงิน = เข้างานแล้ว · สีจาง = ออกงานแล้ว':'ไม่มีพนักงานในกะนี้ หรือยังไม่ได้อัปโหลดตารางกะของเดือนนี้');
+  $('tileHead').textContent=q?'ผลค้นหา “'+$('q').value.trim()+'”':(k!==key(now)?'กะดึกเมื่อคืน · ':'')+'ตารางกะ'+thDate(k)+' · '+(all?'ทุกกะ':(gg?gg.name:''))+' · '+list.length+' คน';
+  $('tileHint').textContent=q?'ค้นจากพนักงานทั้งหมดของสาขา':(list.length?(k!==key(now)?'รายชื่อนี้คือกะที่เริ่มเมื่อคืน ไม่ใช่กะของวันนี้ · ':'')+'สีน้ำเงิน = เข้างานแล้ว · สีจาง = ออกงานแล้ว':'ไม่มีพนักงานในกะนี้ หรือยังไม่ได้อัปโหลดตารางกะของเดือนนี้');
   geoNote();
 }
 
@@ -1471,6 +1471,14 @@ $('day').value=S.day;$('mon').value=S.day.slice(0,7);$('impMon').value=nextMon()
 renderRecent();const SCAN=scanMode();if(!SCAN)login(API.code);
 setInterval(()=>{if(SCAN||!S.role)return;renderKiosk();if(!document.querySelector('dialog[open]'))renderOffice()},20000);
 setInterval(()=>{if(S.role&&S.branch&&!document.hidden)loadPeople(S.branch)},60000);
+// หน้าที่เปิดค้างข้ามคืน: เปลี่ยนเป็นวันใหม่และดึงเวลาเช็คอินของวันใหม่เอง
+let today0=key(new Date());
+setInterval(()=>{const t=key(new Date());if(t===today0||!S.role||!S.branch)return;const ae=document.activeElement;if(document.querySelector('dialog[open]')||(ae&&ae.closest&&ae.closest('#office table')))return;
+  if(S.day===today0){S.day=t;$('day').value=t}today0=t;prune();renderLive()},15000);
+// จุดลงเวลาที่เปิดค้าง: โหลดหน้าใหม่เองเมื่อเว็บอัปเดต (ไม่รบกวนตอนมีคนกำลังลงเวลา)
+let ver0=null;const kioskBusy=()=>$('kiosk').hidden||document.hidden||$('q').value||$('bAct')||$('bBrk')||[$('kMonOv'),$('kBrkOv')].some(x=>x&&!x.hidden);
+async function checkVer(){try{const h=await fetch('/',{method:'HEAD',cache:'no-store'}),v=h.ok&&h.headers.get('etag');if(!v)return;if(!ver0)ver0=v;else if(v!==ver0&&!kioskBusy())location.reload()}catch(e){}}
+checkVer();setInterval(checkVer,600000);
 // ตารางกะที่แก้หรืออัปโหลดจากเครื่องอื่น จะขึ้นทุกหน้าภายใน 1 นาที
 setInterval(async()=>{if(!S.role||!S.branch||document.hidden)return;const b=S.branch,t=key(new Date());const ms=[...new Set([t,addDays(t,-1),S.day].map(k=>k.slice(0,7)))];
   if((await Promise.all(ms.map(m=>loadRoster(b,m)))).some(Boolean)&&S.branch===b){rosterInfo();renderLive()}},60000);
