@@ -1,7 +1,7 @@
 // รัน: node --test test/*.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseRows, repairStaff, normStaff, aliasRows, rosterErrors } from '../lib/roster.js';
+import { parseRows, repairStaff, normStaff, aliasRows, rosterErrors, linkIds } from '../lib/roster.js';
 
 const EN = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'], r = (n, f) => Array.from({ length: n }, (_, i) => f(i));
 const days = p => r(31, i => i % 7 === p ? 'F' : String(4 + (i % 3)));
@@ -45,4 +45,10 @@ test('ซ่อมตารางที่บันทึกเลื่อน (
 });
 test('เวลาเช็คอินของรหัสเดิมรวมเข้ารหัสจริง', () => {
   assert.deepEqual(aliasRows({ 1: { in: 5 }, 20334085: { out: 9 }, 7: { in: 1 } }, { 1: '20334085' }), { 20334085: { in: 5, out: 9 }, 7: { in: 1 } });
+});
+test('จับคู่คนไม่มีรหัสกับทะเบียน QR เฉพาะที่แน่ใจ', () => {
+  const L = normStaff([{ name: 'ก หนึ่ง', nick: 'นัท', pos: 'Temporary-Picker', d: [] }, { name: 'ข สอง', nick: 'ปู', d: [] }, { id: '20000009', name: 'ค สาม', nick: 'ปู', d: [] }, { name: 'ง สี่', nick: 'แป้ง', pos: 'Loader', d: [] }]);
+  const q = linkIds(L, { 20440001: { nick: 'นัท', pos: 'Picker' }, 20440002: { nick: 'ปู' }, 20440003: { nick: 'แป้ง', pos: 'Picker' } });
+  assert.deepEqual(q.links, { 'X-นัท': '20440001' });
+  assert.deepEqual(linkIds(L, { 1: { nick: 'นัท' }, 2: { nick: 'นัท' } }).links, {});
 });

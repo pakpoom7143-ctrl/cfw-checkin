@@ -531,6 +531,19 @@ function normStaff(list,m){if(!Array.isArray(list))return list;const used=new Se
     if(!id){const b='X-'+nick;id=b;for(let i=2;used.has(id);i++)id=b+'-'+i}used.add(id);
     return {id,name,nick,pos:normPos(s.pos),d:Array.from({length:31},(_,i)=>normCode((s.d||[])[i]))}})}
 
+/* ---------- คนในตารางที่ช่องรหัสว่าง ---------- */
+// คนสแกน QR ลงทะเบียนด้วยรหัสจริง + ชื่อเล่น แต่ตารางกะไม่มีรหัส ระบบเลยเห็นเป็นคนละคน (การ์ดขาวทั้งที่มาแล้ว)
+// จับคู่เฉพาะเมื่อชื่อเล่นตรงกันและมีคนเดียวทั้งสองฝั่ง และตำแหน่งไม่ขัดกัน นอกนั้นไม่เดา
+const nickKey=v=>cellT(v).replace(/\s+/g,'').toLowerCase();
+const job=p=>/loader/i.test(p||'')?'L':/picker/i.test(p||'')?'P':'';
+function linkIds(list,people){const have=new Set(list.map(s=>s.id)),links={},cnt=new Map(),reg=new Map();
+  for(const s of list)cnt.set(nickKey(s.nick),(cnt.get(nickKey(s.nick))||0)+1);
+  for(const [id,p] of Object.entries(people||{}))if(p&&!have.has(id)){const n=nickKey(p.nick);if(n)reg.set(n,[...(reg.get(n)||[]),[id,p]])}
+  const out=list.map(s=>{if(!String(s.id).startsWith('X-'))return s;const n=nickKey(s.nick),c=reg.get(n)||[];if(cnt.get(n)!==1||c.length!==1)return s;const [id,p]=c[0];
+    if(job(p.pos)&&job(s.pos)&&job(p.pos)!==job(s.pos))return s;if(p.name&&nameKey(p.name)&&nameKey(s.name)&&nameKey(p.name)!==nameKey(s.name))return s;
+    links[s.id]=id;return {...s,id}});
+  return {list:out,links}}
+
 /* ---------- รวมเวลาเช็คอินของรหัสเดิมเข้ารหัสจริง ---------- */
 function aliasRows(rows,alias){if(!rows||!alias)return rows;let o=rows;
   for(const [a,b] of Object.entries(alias))if(rows[a]){if(o===rows)o={...rows};o[b]={...rows[a],...(o[b]||{})};delete o[a]}
@@ -630,8 +643,8 @@ const P={att:(b,k)=>'b/'+b+'/att/'+k,roster:(b,m)=>'b/'+b+'/roster/'+m};
 /* ---------- roster & days ---------- */
 const rosterFor=(b,k)=>S.rosters[b+'|'+k.slice(0,7)]||null;
 // เก็บตารางจากฐานข้อมูล: __at = เวลาบันทึกล่าสุด ใช้ถามเซิร์ฟเวอร์ว่ามีของใหม่กว่าไหม
-function putRoster(b,m,data){const a=normStaff(data.staff,m);a.__db=1;a.__at=+data.at||0;a.__fix=data.fix||null;S.rosters[b+'|'+m]=a;return a}
-async function loadRoster(b,m){const c=S.rosters[b+'|'+m];try{const j=await call({op:'get',path:P.roster(b,m),...(c&&c.__db?{at:c.__at}:{})});if(j.same)return false;if(j.exists&&Array.isArray(j.data.staff)){putRoster(b,m,j.data);return true}}catch(e){}return false}
+function putRoster(b,m,data){const a=normStaff(data.staff,m);a.__db=1;a.__at=+data.at||0;a.__fix=data.fix||null;a.__links=data.links||null;a.__t=Date.now();S.rosters[b+'|'+m]=a;return a}
+async function loadRoster(b,m){const c=S.rosters[b+'|'+m];try{const j=await call({op:'get',path:P.roster(b,m),...(c&&c.__db&&!(Date.now()-c.__t>6e5&&c.some(s=>String(s.id).startsWith('X-')))?{at:c.__at}:{})});if(j.same)return false;if(j.exists&&Array.isArray(j.data.staff)){putRoster(b,m,j.data);return true}}catch(e){}return false}
 async function loadPeople(b){try{const j=await call({op:'get',path:'b/'+b+'/people'});S.people[b]=j.exists?(j.data.list||{}):{}}catch(e){}}
 const TYPES=['ประจำ','สัญญา','รายวัน'];
 const typeOf=(b,o)=>(o.r&&o.r.type)||((S.people[b]||{})[o.s.id]||{}).type||(String(o.s.id).startsWith('D-')?'รายวัน':'ประจำ');
@@ -682,7 +695,7 @@ function statusOf(b,s,k,now){
 }
 function dayList(b,k,now){
   const ids=new Set((rosterFor(b,k)||[]).map(s=>s.id));for(const id of Object.keys(rows(b,k)))ids.add(id);
-  return [...ids].map(id=>{const r=rows(b,k)[id]||{},p=(S.people[b]||{})[id]||{};return staffById(b,id)||{id,name:r.name||p.name||'',nick:r.nick||p.nick||id,pos:r.pos||p.pos||''}}).map(s=>statusOf(b,s,k,now));
+  return [...ids].map(id=>{const r=rows(b,k)[id]||{},p=(S.people[b]||{})[id]||{};return (rosterFor(b,k)||[]).find(s=>s.id===id)||staffById(b,id)||{id,name:r.name||p.name||'',nick:r.nick||p.nick||id,pos:r.pos||p.pos||''}}).map(s=>statusOf(b,s,k,now));
 }
 function summarize(list){
   const plan=list.filter(o=>o.plan),show=list.filter(o=>o.in),w=list.filter(o=>o.work!=null);
@@ -768,6 +781,9 @@ function findStaff(q){q=q.trim();if(!q)return null;const a=staffOf(S.branch);ret
 
 /* ---------- kiosk ---------- */
 function curGroup(){const h=new Date().getHours();return groupOf(h>=21||h<3?21:h)}
+// รายชื่อของแท็บกะ: กะดึกนับจากคืนของวัน k คือกะที่เริ่มเย็น/ค่ำของวัน k รวมกับกะที่เริ่มหลังเที่ยงคืน (00–03) ของวันถัดไป
+function shiftList(b,k,g,night,now){const L=(kk,f)=>dayList(b,kk,now).filter(o=>o.g===g&&(o.plan||o.in)&&f(o.h??new Date(o.in).getHours())).map(o=>({...o,k:kk}));
+  return night?[...L(k,h=>h>=12),...L(addDays(k,1),h=>h<12)]:L(k,()=>true)}
 function renderKiosk(){
   if(!S.branch)return;
   const now=new Date();$('clock').textContent=pad(now.getHours())+':'+pad(now.getMinutes());$('today').textContent=thDate(key(now))+' · '+brName(S.branch);
@@ -778,7 +794,7 @@ function renderKiosk(){
   const dg=all?curGroup():g;const gg=GG.find(x=>x.id===dg);const night=gg&&+gg.from>+gg.to;
   const k=(!all&&night&&now.getHours()<12)?addDays(key(now),-1):key(now);
   const kd=(night&&now.getHours()<12)?addDays(key(now),-1):key(now);
-  const D=dayList(S.branch,kd,now.getTime()).filter(o=>o.g===dg&&(o.plan||o.in));
+  const D=shiftList(S.branch,kd,dg,night,now.getTime());
   $('doorGrp').textContent=(gg?gg.name:'')+' · คนเข้างาน / แผน';
   // หน้าประตู: แยกตามชื่อตำแหน่งจริงในตารางกะ ไม่รวมหัวหน้า (Supervisor, Fulfillment Manager / FFM, Section Manager / SM)
   const EXC=/supervisor|fulfil+ment\s*manager|section\s*manager|^ffm\b|^sm[_\s-]/i;
@@ -787,13 +803,15 @@ function renderKiosk(){
   $('doorPos').classList.toggle('many',PR.length>7);
   $('doorPos').innerHTML=PR.map(x=>`<div><span>${esc(x.n)}</span><b class="${x.a<x.p?'lo':'ok'}">${x.a}/${x.p}</b></div>`).join('')+`<div class="tot"><span>Total</span><b class="${TA<TP?'lo':'ok'}">${TA}/${TP}</b></div>`;
   const q=$('q').value.trim().toLowerCase();
-  let list=dayList(S.branch,k,now.getTime()).filter(o=>o.plan&&(all||o.g===g));
-  if(q)list=staffOf(S.branch).filter(s=>s.nick.toLowerCase().includes(q)||s.id.toLowerCase().includes(q)||s.name.toLowerCase().includes(q)).map(s=>statusOf(S.branch,s,k,now.getTime()));
+  let list=all?dayList(S.branch,k,now.getTime()).filter(o=>o.plan||o.in):shiftList(S.branch,k,g,night,now.getTime());const nPlan=list.filter(o=>o.plan).length,nEx=list.length-nPlan;
+  if(q)list=staffOf(S.branch).filter(s=>s.nick.toLowerCase().includes(q)||s.id.toLowerCase().includes(q)||s.name.toLowerCase().includes(q)).map(s=>{const kk=decide(s.id,now.getTime()).k;return {...statusOf(S.branch,s,kk,now.getTime()),k:kk}});
   list.sort((a,b)=>(a.h??99)-(b.h??99)||a.s.nick.localeCompare(b.s.nick,'th'));
   const fit=t=>{const n=String(t).length;return n>22?'fs3':n>14?'fs2':''};
-  $('tiles').innerHTML=list.map(o=>`<button class="tile ${o.out?'out':o.in?'in':''}" data-id="${esc(o.s.id)}" title="${esc(o.s.name+' · '+o.s.pos)}"><b class="${fit(o.s.nick)}">${esc(o.s.nick)}</b><i class="${fit(o.s.pos)}">${esc(o.s.pos||o.pos)}</i><i>${o.h!=null?'กะ '+pad(o.h)+':00–'+pad((o.h+LEN())%24)+':00':esc(o.code||'-')}</i>${o.in?`<i>เข้า ${hm(o.in)}${o.out?' · ออก '+hm(o.out):''}${o.isLate?' · สาย '+o.late+' น.':''}</i>`:''}</button>`).join('');
-  $('tileHead').textContent=q?'ผลค้นหา “'+$('q').value.trim()+'”':(k!==key(now)?'กะดึกเมื่อคืน · ':'')+'ตารางกะ'+thDate(k)+' · '+(all?'ทุกกะ':(gg?gg.name:''))+' · '+list.length+' คน';
+  $('tiles').innerHTML=list.map(o=>`<button class="tile ${o.out?'out':o.in?'in':''}" data-id="${esc(o.s.id)}" title="${esc(o.s.name+' · '+o.s.pos)}"><b class="${fit(o.s.nick)}">${esc(o.s.nick)}</b><i class="${fit(o.s.pos)}">${esc(o.s.pos||o.pos)}</i><i>${o.h!=null?'กะ '+pad(o.h)+':00–'+pad((o.h+LEN())%24)+':00'+(q&&o.k!==key(now)?' (เมื่อวาน)':''):o.in?'นอกตาราง':esc(o.code||'ไม่มีกะ')}</i>${o.in?`<i>เข้า ${hm(o.in)}${o.out?' · ออก '+hm(o.out):''}${o.isLate?' · สาย '+o.late+' น.':''}</i>`:''}</button>`).join('');
+  $('tileHead').textContent=q?'ผลค้นหา “'+$('q').value.trim()+'”':(k!==key(now)?'กะดึกเมื่อคืน · ':'')+'ตารางกะ'+thDate(k)+' · '+(all?'ทุกกะ':(gg?gg.name:''))+' · '+nPlan+' คน'+(nEx?' + นอกตาราง '+nEx:'');
   $('tileHint').textContent=q?'ค้นจากพนักงานทั้งหมดของสาขา':(list.length?(k!==key(now)?'รายชื่อนี้คือกะที่เริ่มเมื่อคืน ไม่ใช่กะของวันนี้ · ':'')+'สีน้ำเงิน = เข้างานแล้ว · สีจาง = ออกงานแล้ว':'ไม่มีพนักงานในกะนี้ หรือยังไม่ได้อัปโหลดตารางกะของเดือนนี้');
+  const nt=q?[]:(rosterFor(S.branch,k)||[]).map(s=>[s.nick,s.d[+k.slice(8)-1]||'']).filter(([,c])=>c&&startOf(c)==null&&!/^(F|C|V|S|ลา)$/.test(c));
+  if(nt.length)$('tileHint').textContent+=' · รหัสกะที่ไม่ระบุเวลา จึงไม่อยู่ในแท็บกะ: '+nt.slice(0,8).map(([n,c])=>n+' ('+c+')').join(', ')+(nt.length>8?' …':'');
   geoNote();
 }
 
@@ -1336,7 +1354,8 @@ function initShift(){
   if(E.b!==$('eBr').value||E.m!==$('eMon').value||!E.dirty)eOpen();
 }
 function eSelCode(c){E.code=c;for(const x of $('ePal').querySelectorAll('.ec'))x.setAttribute('aria-pressed',x.dataset.c===c);$('eNow').innerHTML=c?'กำลังใส่รหัส <b class="ecell '+cKind(c)+'">'+esc(c)+'</b> · คลิกหรือลากบนช่องวันที่':'กำลังใช้ <b>ยางลบ</b> · คลิกหรือลากเพื่อล้างช่อง'}
-async function eFetch(b,m){try{const j=await call({op:'get',path:P.roster(b,m)});if(j.exists&&Array.isArray(j.data.staff)){const a=putRoster(b,m,j.data);return {list:a.map(s=>({...s,d:s.d.slice()})),db:1,at:a.__at,fix:a.__fix}}}catch(e){throw new Error('โหลดตารางกะไม่สำเร็จ: '+e.message)}
+const linkNote=r=>{const L=r&&r.links?Object.values(r.links):[];return L.length?'จับคู่รหัสให้ '+L.length+' คนที่ช่องรหัสว่าง จากชื่อเล่นที่ลงทะเบียนตอนสแกน QR: '+L.map(id=>((r.list.find(s=>s.id===id)||{}).nick||'')+' = '+id).join(', ')+' ตรวจแล้วกดบันทึกเพื่อยืนยัน ถ้าไม่ถูกให้แก้รหัส':''};
+async function eFetch(b,m){try{const j=await call({op:'get',path:P.roster(b,m)});if(j.exists&&Array.isArray(j.data.staff)){const a=putRoster(b,m,j.data);return {list:a.map(s=>({...s,d:s.d.slice()})),db:1,at:a.__at,fix:a.__fix,links:a.__links}}}catch(e){throw new Error('โหลดตารางกะไม่สำเร็จ: '+e.message)}
   const loc=S.rosters[b+'|'+m];return loc&&loc.length?{list:loc.map(s=>({...s,d:s.d.slice()})),db:0}:null}
 async function eAll(b,fresh){if(!fresh&&E.allB===b&&E.all)return E.all;const M=new Map();
   for(const kk of Object.keys(S.rosters))if(kk.startsWith(b+'|')&&S.rosters[kk].length)M.set(kk.split('|')[1],S.rosters[kk]);
@@ -1347,7 +1366,7 @@ async function eOpen(force){
   const b=$('eBr').value||S.branch,m=$('eMon').value;if(!m)return;
   if(!force&&E.dirty&&(E.b!==b||E.m!==m)&&!confirm('ตารางกะ '+E.m+' ยังไม่ได้บันทึก ต้องการเปิดเดือนอื่นโดยไม่บันทึกหรือไม่?')){$('eBr').value=E.b;$('eMon').value=E.m;return}
   E.b=b;E.m=m;$('eMsg').textContent='กำลังโหลด…';let r=null;const tk=E.tk=(E.tk||0)+1;try{r=await eFetch(b,m)}catch(e){if(tk===E.tk){$('eMsg').textContent=e.message;E.m='';E.rows=[];$('eGrid').innerHTML=$('eView').innerHTML=''}return}
-  const all=await eAll(b);if(tk!==E.tk)return;E.at=r&&r.db?r.at:0;E.fix=fixNote(r&&r.fix);
+  const all=await eAll(b);if(tk!==E.tk)return;E.at=r&&r.db?r.at:0;E.fix=[fixNote(r&&r.fix),linkNote(r)].filter(Boolean).join(' · ');
   const mk=s=>({id:String(s.id).startsWith('X-')?'':s.id,name:s.name,nick:s.nick,pos:s.pos,d:Array.from({length:31},(_,i)=>(s.d||[])[i]||'')});
   if(r){E.rows=r.list.map(mk);E.src=r.db?'✓ ตารางที่บันทึกในระบบ':'ตารางตัวอย่างในเว็บ (ยังไม่เคยบันทึก)';$('eMsg').textContent=E.fix?'⚠ '+E.fix:'';eSetDirty(false)}
   else{const base=[...all].reverse().find(([mm])=>mm<m)||all[all.length-1];

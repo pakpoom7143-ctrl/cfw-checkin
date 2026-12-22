@@ -1,7 +1,7 @@
 // API กลางระหว่างหน้าเว็บกับ Supabase
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import { normStaff, repairStaff, aliasRows } from '../lib/roster.js';
+import { normStaff, repairStaff, aliasRows, linkIds, nameKey } from '../lib/roster.js';
 // สิทธิ์: admin (ACCESS_CODE ใน Vercel = HO) | sup (PIN หัวหน้าสาขา) | kiosk (PIN จุดลงเวลาของสาขา)
 const URL_ = (process.env.SUPABASE_URL || '').replace(/\/$/, '');
 const KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
@@ -50,14 +50,17 @@ const qrTok = (br, s) => crypto.createHmac('sha256', KEY + '|qr').update(br + '|
 function qrOk(br, t) { const s = slotOf(Date.now()); for (let i = 0; i <= 4; i++) if (t === qrTok(br, s - i)) return true; return false; }
 async function getRoster(br, m) {
   const d = await getDoc(`b/${br}/roster/${m}`);
-  if (d && Array.isArray(d.staff)) return normStaff(d.staff, m);
+  if (d && Array.isArray(d.staff)) return linkIds(normStaff(d.staff, m), await peopleFor(br, d.staff)).list;
   return br === 'cfw' && m === '2026-12' && Array.isArray(DEF_ROSTER) ? DEF_ROSTER : [];
 }
 // ตารางที่เคยบันทึกแบบคอลัมน์เลื่อน: ส่งออกแบบซ่อมแล้ว พร้อม fix บอกหน้าเว็บให้เตือนอัปโหลดใหม่
-function fixRoster(d, m) {
+async function peopleFor(br, staff) { // อ่านทะเบียนคนเฉพาะเมื่อมีคนที่ช่องรหัสว่าง
+  return staff.some(s => !s.id || String(s.id).startsWith('X-')) ? ((await getDoc(`b/${br}/people`)) || {}).list : null;
+}
+async function fixRoster(d, m, br) {
   if (!d || !Array.isArray(d.staff)) return d;
-  const { list, fix } = repairStaff(d.staff, m);
-  return { ...d, staff: list, ...(fix ? { fix } : {}) };
+  const { fix } = repairStaff(d.staff, m), q = linkIds(normStaff(d.staff, m), await peopleFor(br, d.staff));
+  return { ...d, staff: q.list, ...(fix ? { fix } : {}), ...(Object.keys(q.links).length ? { links: q.links } : {}) };
 }
 // รหัสผิดที่เคยใช้เช็คอิน -> รหัสพนักงานจริง (ตารางที่บันทึกใหม่เก็บ alias ไว้ในตัว ตารางเก่าคำนวณครั้งเดียวต่อเวอร์ชัน)
 const AL = new Map();
@@ -66,11 +69,11 @@ async function aliasOf(br, m) {
   if (c && now - c.t < 60000) return c.alias;
   const rows = await sb('kv?select=at:data->>at,alias:data->alias&path=eq.' + encodeURIComponent(p));
   const r = rows && rows[0], at = r ? String(r.at || '') : null;
-  let alias = null;
-  if (r && r.alias) alias = r.alias;
-  else if (r && c && c.at === at) alias = c.alias;
-  else if (r) alias = repairStaff(((await getDoc(p)) || {}).staff, m).alias;
-  AL.set(p, { t: now, at, alias });
+  let base = null, staff = [];
+  if (r && c && c.at === at) ({ base, staff } = c);
+  else if (r) { const s = ((await getDoc(p)) || {}).staff || []; base = r.alias || repairStaff(s, m).alias; staff = normStaff(s, m); }
+  const alias = r ? { ...linkIds(staff, await peopleFor(br, staff)).links, ...base } : null;
+  AL.set(p, { t: now, at, alias, base, staff });
   return alias;
 }
 async function fixAtt(path, d) {
@@ -233,7 +236,7 @@ export default async function handler(req, res) {
         if (v && v[0] && +v[0].at === +b.at) return res.json({ exists: true, same: true });
       }
       let data = await getDoc(b.path);
-      if (kind === 'roster') data = fixRoster(data, sub);
+      if (kind === 'roster') data = await fixRoster(data, sub, b.path.split('/')[1]);
       if (kind === 'att') data = await fixAtt(b.path, data);
       if (b.path === 'g/branches' && data && u.role !== 'admin') data = { list: (data.list || []).filter(x => x.id === u.branch).map(publicBranch) };
       return res.json(data ? { exists: true, data } : { exists: false });
@@ -251,6 +254,8 @@ export default async function handler(req, res) {
         const inc = repairStaff(b.data.staff, sub), staff = normStaff(inc.list, sub), ids = new Set(staff.map(s => s.id));
         if (ids.size !== staff.length) return res.status(400).json({ error: 'มีรหัสพนักงานซ้ำในตาราง แก้ให้ไม่ซ้ำก่อนบันทึก' });
         const alias = { ...((cur || {}).alias || {}), ...(cur ? repairStaff(cur.staff, sub).alias : {}), ...inc.alias };
+        // คนที่เคยไม่มีรหัสแล้วเพิ่งใส่รหัส: เวลาที่ลงไว้เดิมตามไปที่รหัสจริง
+        if (cur) for (const o of normStaff(cur.staff, sub)) if (o.id.startsWith('X-')) { const c = staff.filter(s => nameKey(s.name) && nameKey(s.name) === nameKey(o.name)); if (c.length === 1 && c[0].id !== o.id) alias[o.id] = c[0].id; }
         for (const a of Object.keys(alias)) if (ids.has(a)) delete alias[a];
         const at = Math.max(Date.now(), cat + 1);
         if (cur) await setDoc(`b/${br}/rosterbak/${sub}`, cur); // สำเนาฉบับก่อนหน้า 1 ชุด
@@ -270,7 +275,7 @@ export default async function handler(req, res) {
       const rows = await sb(q);
       const docs = [];
       if (kind === 'att') await Promise.all([...new Set(rows.map(r => { const q = r.path.split('/'); return q[1] + '|' + q[3].slice(0, 7); }))].map(x => aliasOf(...x.split('|'))));
-      for (const r of rows) docs.push({ path: r.path, data: kind === 'att' ? await fixAtt(r.path, r.data) : fixRoster(r.data, r.path.split('/').pop()) });
+      for (const r of rows) docs.push({ path: r.path, data: kind === 'att' ? await fixAtt(r.path, r.data) : await fixRoster(r.data, r.path.split('/').pop(), r.path.split('/')[1]) });
       return res.json({ docs });
     }
     if (b.op === 'punch') {
