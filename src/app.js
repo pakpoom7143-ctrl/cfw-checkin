@@ -106,19 +106,19 @@ function dayList(b,k,now){
   const ids=new Set((rosterFor(b,k)||[]).map(s=>s.id));for(const id of Object.keys(rows(b,k)))ids.add(id);
   return [...ids].map(id=>{const r=rows(b,k)[id]||{},p=pOf(b,id);return (rosterFor(b,k)||[]).find(s=>s.id===id)||staffById(b,id)||{id,name:r.name||p.name||'',nick:r.nick||p.nick||id,pos:r.pos||p.pos||''}}).map(s=>statusOf(b,s,k,now));
 }
-// คนในกะ: % มา = came/plan · plan = คนที่มีกะวันนั้น จึงไม่เกิน 100
-// tmp = พนักงานรายวันที่เช็คอินโดยไม่มีกะ (นับแยกแถว) · ex = พนักงานที่มาในวันหยุด/ไม่มีกะ ไม่นำมาคิด % · show = เช็คอินทั้งหมด = came+tmp+ex
+// plan/came = คนที่มีกะวันนั้น / ที่เช็คอินแล้ว · ex = พนักงานที่มาในวันหยุดหรือไม่มีกะ (นอกตาราง) · tmp = พนักงานรายวันที่เช็คอินโดยไม่มีกะ · show = came+ex+tmp
+// % 2 แบบ: shiftN = ตามกะ + นอกตาราง · allN = ทุกคนรวมรายวัน · คนที่ไม่มีกะบวกทั้งฝั่งมาและฝั่งแผน จึงไม่เกิน 100
 const isTmp=o=>!!(o.unplanned&&o.daily);
 function summarize(list){
-  const show=list.filter(o=>o.in),W=L=>{const w=L.filter(o=>o.work!=null);return{sum:w.reduce((a,o)=>a+o.work,0),n:w.length}},w=W(list),t=W(list.filter(isTmp)),n=f=>list.filter(f).length;
+  const show=list.filter(o=>o.in),w=list.filter(o=>o.work!=null),wSum=w.reduce((a,o)=>a+o.work,0),n=f=>list.filter(f).length;
   const byPos={},zp=()=>({plan:0,came:0,tmp:0,ex:0});for(const p of POS())byPos[p]=zp();for(const o of list){const x=byPos[o.pos]||(byPos[o.pos]=zp());if(o.plan)x.plan++;if(o.in)x[o.plan?'came':isTmp(o)?'tmp':'ex']++}
   const came=n(o=>o.plan&&o.in),tmp=n(isTmp);
-  return{plan:n(o=>o.plan),show:show.length,came,tmp,ex:show.length-came-tmp,late:n(o=>o.isLate),abs:n(o=>o.isAbs),miss:n(o=>o.missing),out:n(o=>o.out),avg:w.n?w.sum/w.n:null,wSum:w.sum,wN:w.n,tSum:t.sum,tN:t.n,byPos};
+  return{plan:n(o=>o.plan),show:show.length,came,tmp,ex:show.length-came-tmp,late:n(o=>o.isLate),abs:n(o=>o.isAbs),miss:n(o=>o.missing),out:n(o=>o.out),avg:w.length?wSum/w.length:null,wSum,wN:w.length,byPos};
 }
-const extraLb=x=>(x.tmp?' · รายวันมาอีก '+x.tmp:'')+(x.ex?' · นอกตาราง +'+x.ex:'');
+const addN=(x,n)=>({came:((x||{}).came||0)+n,plan:((x||{}).plan||0)+n});
+const shiftN=x=>addN(x,(x||{}).ex||0),allN=x=>addN(x,((x||{}).ex||0)+((x||{}).tmp||0));
 const pctCame=x=>x.plan?Math.round(x.came/x.plan*100)+'%':'-';
-const exTag=n=>n?` <small class="xp" title="พนักงานที่มาในวันหยุดหรือไม่มีกะวันนั้น">+${n}</small>`:'';
-const cameCell=x=>`${(x||{}).came||0}/${(x||{}).plan||0}${exTag((x||{}).ex)}`;
+const pctLb=x=>pctCame(shiftN(x))+(x.ex?' · รวมนอกตาราง '+x.ex:'')+(x.tmp?' · รายวันมาอีก '+x.tmp+' (รวมทุกคน '+pctCame(allN(x))+')':'');
 
 /* ---------- geolocation ---------- */
 const curBranch=()=>S.branches.find(b=>b.id===S.branch)||null;
@@ -274,7 +274,7 @@ function renderOffice(){
   const absN=list.filter(o=>o.isAbs&&!o.leave).length,leaveN=list.filter(o=>o.leave).length;
   $('kpis').innerHTML=[
     ['hl',inNow+'<span style="font-size:.45em"> / '+onPlan+'</span>','อยู่ในงานตอนนี้ / แผนชั่วโมงนี้'],
-    ['',sm.came+'<span style="font-size:.45em"> / '+sm.plan+'</span>','มาตามกะวันนี้ / แผน · '+pctCame(sm)+extraLb(sm)],
+    ['',shiftN(sm).came+'<span style="font-size:.45em"> / '+shiftN(sm).plan+'</span>','มาทำงานวันนี้ / แผน · '+pctLb(sm)],
     ['',sm.out+'<span style="font-size:.45em"> / '+sm.show+'</span>','ออกงานแล้ว (สะสม) / เข้างาน'],
     [sm.late?'warn':'',sm.late,'มาสาย (เกิน '+(+C().grace||0)+' นาที)'],
     [sm.miss?'warn':'',sm.miss,'ยังไม่มา (กะเริ่มแล้ว)'],
@@ -367,27 +367,25 @@ function renderMonitor(){
   const M=S.mon;if(!M)return;const now=Date.now(),today=key(new Date());
   const brs=M.scope==='*'?S.branches.map(b=>b.id):[M.scope];
   const sumFor=(b,k)=>withDays(M.days,()=>{if(!M.days[b+'|'+k])S.days[b+'|'+k]={};return summarize(dayList(b,k,now))});
-  const add=(A,x)=>{A.plan+=x.plan;A.show+=x.show;A.came+=x.came;A.ex+=x.ex;A.tmp+=x.tmp;A.late+=x.late;A.abs+=x.abs;A.miss+=x.miss;A.out+=x.out;for(const f of ['wSum','wN','tSum','tN'])A[f]+=x[f];for(const p in x.byPos){const t=A.byPos[p]||(A.byPos[p]={plan:0,came:0,tmp:0,ex:0});for(const f in t)t[f]+=x.byPos[p][f]}return A};
-  const zero=()=>({out:0,plan:0,show:0,came:0,ex:0,tmp:0,late:0,abs:0,miss:0,wSum:0,wN:0,tSum:0,tN:0,byPos:{}});
+  const add=(A,x)=>{A.plan+=x.plan;A.show+=x.show;A.came+=x.came;A.ex+=x.ex;A.tmp+=x.tmp;A.late+=x.late;A.abs+=x.abs;A.miss+=x.miss;A.out+=x.out;for(const f of ['wSum','wN'])A[f]+=x[f];for(const p in x.byPos){const t=A.byPos[p]||(A.byPos[p]={plan:0,came:0,tmp:0,ex:0});for(const f in t)t[f]+=x.byPos[p][f]}return A};
+  const zero=()=>({out:0,plan:0,show:0,came:0,ex:0,tmp:0,late:0,abs:0,miss:0,wSum:0,wN:0,byPos:{}});
   const perBr=brs.map(b=>({b,x:sumFor(b,M.k)}));const live=M.k===today?brs.flatMap(b=>withDays(M.days,()=>dayList(b,M.k,now)).filter(o=>o.in&&!o.out).map(o=>({...o,b}))):[];const brkN=live.filter(o=>o.onBreak).length;const tot=perBr.reduce((A,r)=>add(A,r.x),zero());
   const avg=A=>A.wN?A.wSum/A.wN:null;
-  $('mKpis').innerHTML=[['hl',tot.came+'<span style="font-size:.45em"> / '+tot.plan+'</span>','มาตามกะ / แผน · '+pctCame(tot)+extraLb(tot)],['',tot.out+'<span style="font-size:.45em"> / '+tot.show+'</span>','ออกงานแล้ว (สะสม)'],['',dur(avg(tot)),'ชม.ทำงานเฉลี่ยต่อคน'],[tot.abs?'bad':'',tot.abs,'ขาดงาน / ลา'],[tot.miss?'bad':'',tot.miss,'ยังไม่มา (กะเริ่มแล้ว)'],[tot.late?'bad':'',tot.late,'มาสาย'],['',live.length,'อยู่ในงานตอนนี้'],[live.some(o=>o.onBreak&&now-o.r.bs>BRK()*6e4)?'bad':'',brkN,'กำลังพักทานข้าว']].map(([c,n,l])=>`<div class="kpi ${c}"><div class="num">${n}</div><p>${l}</p></div>`).join('');
+  $('mKpis').innerHTML=[['hl',shiftN(tot).came+'<span style="font-size:.45em"> / '+shiftN(tot).plan+'</span>','มาทำงาน / แผน · '+pctLb(tot)],['',tot.out+'<span style="font-size:.45em"> / '+tot.show+'</span>','ออกงานแล้ว (สะสม)'],['',dur(avg(tot)),'ชม.ทำงานเฉลี่ยต่อคน'],[tot.abs?'bad':'',tot.abs,'ขาดงาน / ลา'],[tot.miss?'bad':'',tot.miss,'ยังไม่มา (กะเริ่มแล้ว)'],[tot.late?'bad':'',tot.late,'มาสาย'],['',live.length,'อยู่ในงานตอนนี้'],[live.some(o=>o.onBreak&&now-o.r.bs>BRK()*6e4)?'bad':'',brkN,'กำลังพักทานข้าว']].map(([c,n,l])=>`<div class="kpi ${c}"><div class="num">${n}</div><p>${l}</p></div>`).join('');
   const star=new Set(POSL().filter(p=>String(p.kw).trim()==='*').map(p=>p.name));const PS=POS().filter(p=>!star.has(p)||(tot.byPos[p]&&(tot.byPos[p].plan||tot.byPos[p].came||tot.byPos[p].tmp||tot.byPos[p].ex)));
   $('mBranchBox').hidden=brs.length<2&&S.role!=='admin';
-  $('mBrSub').textContent=thDate(M.k)+' · แถวตามกะ = คนที่มีกะและเช็คอิน / คนที่มีกะวันนั้น · แถวรวมรายวัน = ทุกตำแหน่งในตารางกะ + รายวันที่เช็คอินวันนั้น · นอกตาราง / +n = พนักงานที่มาในวันหยุดหรือไม่มีกะ ไม่นำมาคิด % · กดชื่อสาขาเพื่อเปิด Back-office ของสาขานั้น';
-  const bar=(a,n)=>`<div class="bars"><i style="width:${n?a/n*80:0}px"></i><span>${pctCame({came:a,plan:n})}</span></div>`;
-  const twoRows=(name,x,cls)=>{const sN=x.wN-x.tN,all=(q,f)=>((q||{})[f]||0)+((q||{}).tmp||0); // แถว 2: รายวันที่เช็คอินนับทั้งมาและแผน จึงไม่เกิน 100
-    return `<tr class="r1 ${cls}"><td>${name}</td><td>ตามกะ</td><td class="n">${x.came}/${x.plan}</td><td>${bar(x.came,x.plan)}</td><td class="n">${x.ex?'+'+x.ex:0}</td><td class="n ${x.abs?'diff':''}">${x.abs}</td><td class="n">${x.late}</td><td class="n">${dur(sN?(x.wSum-x.tSum)/sN:null)}</td>${PS.map(p=>`<td class="n">${cameCell(x.byPos[p])}</td>`).join('')}</tr>`+
-      `<tr class="r2 ${cls}"><td></td><td>รวมรายวัน ${x.tmp} คน</td><td class="n">${all(x,'came')}/${all(x,'plan')}</td><td>${bar(all(x,'came'),all(x,'plan'))}</td><td></td><td></td><td></td><td class="n">${dur(x.wN?x.wSum/x.wN:null)}</td>${PS.map(p=>`<td class="n">${all(x.byPos[p],'came')}/${all(x.byPos[p],'plan')}</td>`).join('')}</tr>`};
-  $('mBranches').innerHTML='<thead><tr><th>สาขา</th><th>พนักงาน</th><th class="n">มา/แผน</th><th>% มา</th><th class="n">นอกตาราง</th><th class="n">ขาด</th><th class="n">สาย</th><th class="n">ชม.เฉลี่ย</th>'+PS.map(p=>`<th class="n">${esc(p)}</th>`).join('')+'</tr></thead><tbody>'+
-    perBr.map(({b,x})=>twoRows(S.role==='admin'?`<a href="#office" data-br="${esc(b)}">${esc(brName(b))}</a>`:esc(brName(b)),x,'')).join('')+twoRows('<b>รวม</b>',tot,'sum')+'</tbody>';
+  $('mBrSub').textContent=thDate(M.k)+' · % ตามกะ = คนที่มีกะ + พนักงานนอกตาราง (มาวันหยุดหรือไม่มีกะ) · % รวมทุกคน = ทุกตำแหน่งตามกะ + นอกตาราง + รายวัน · ช่องตำแหน่งนับรวมทุกคน · กดชื่อสาขาเพื่อเปิด Back-office ของสาขานั้น';
+  const bar=(x,c)=>`<div class="bars ${c}"><b>${x.came}/${x.plan}</b><i style="width:${x.plan?x.came/x.plan*80:0}px"></i><span>${pctCame(x)}</span></div>`;
+  const brRow=(name,x,cls)=>`<tr class="${cls}"><td>${name}</td><td class="n">${x.tmp}</td><td>${bar(shiftN(x),'')}</td><td>${bar(allN(x),'all')}</td><td class="n">${x.ex}</td><td class="n ${x.abs?'diff':''}">${x.abs}</td><td class="n">${x.late}</td><td class="n">${dur(x.wN?x.wSum/x.wN:null)}</td>${PS.map(p=>{const q=allN(x.byPos[p]);return `<td class="n">${q.came}/${q.plan}</td>`}).join('')}</tr>`;
+  $('mBranches').innerHTML='<thead><tr><th>สาขา</th><th class="n">รายวัน เช็คอิน</th><th>% ตามกะ + นอกตาราง</th><th>% รวมทุกคน + รายวัน</th><th class="n">นอกตาราง</th><th class="n">ขาด</th><th class="n">สาย</th><th class="n">ชม.เฉลี่ย</th>'+PS.map(p=>`<th class="n">${esc(p)}</th>`).join('')+'</tr></thead><tbody>'+
+    perBr.map(({b,x})=>brRow(S.role==='admin'?`<a href="#office" data-br="${esc(b)}">${esc(brName(b))}</a>`:esc(brName(b)),x,'')).join('')+brRow('รวม',tot,'sum')+'</tbody>';
   renderLiveTbl(live,brs.length>1,now,M.k===today);
   const [y,mm]=M.m.split('-').map(Number),nd=new Date(y,mm,0).getDate();const rowsD=[];
   for(let i=1;i<=nd;i++){const k=M.m+'-'+pad(i);if(k>today)break;rowsD.push({k,x:brs.reduce((A,b)=>add(A,sumFor(b,k)),zero())})}
-  $('mDaySub').textContent=(M.scope==='*'?'ทุกสาขา':brName(M.scope))+' · '+TH_MON[mm-1]+' '+(y+543)+' · มา / แผน นับเฉพาะคนที่มีกะ · รายวัน = จำนวนรายวันที่เช็คอิน · +n = คนที่มาในวันหยุดหรือไม่มีกะ · ช่องตำแหน่งนับทุกคนที่มา';
-  const mx=Math.max(1,...rowsD.map(r=>r.x.plan));
+  $('mDaySub').textContent=(M.scope==='*'?'ทุกสาขา':brName(M.scope))+' · '+TH_MON[mm-1]+' '+(y+543)+' · มา / แผน = คนที่มีกะ + นอกตาราง · รายวัน = จำนวนรายวันที่เช็คอิน · ช่องตำแหน่งนับทุกคนที่มา';
+  const mx=Math.max(1,...rowsD.map(r=>shiftN(r.x).plan));
   $('mDays').innerHTML='<thead><tr><th>วันที่</th><th>มา / แผน</th><th class="n">รายวัน</th><th class="n">ขาด</th><th class="n">สาย</th><th class="n">ชม.เฉลี่ย</th>'+PS.map(p=>`<th class="n">${esc(p)}</th>`).join('')+'</tr></thead><tbody>'+
-    rowsD.reverse().map(({k,x})=>`<tr${k===M.k?' style="background:var(--soft)"':''}><td>${esc(shortDate(k))}</td><td><div class="bars"><i style="width:${x.came/mx*160}px"></i><span>${x.came} / ${x.plan}${exTag(x.ex)}</span></div></td><td class="n">${x.tmp}</td><td class="n ${x.abs?'diff':''}">${x.abs}</td><td class="n">${x.late}</td><td class="n">${dur(avg(x))}</td>${PS.map(p=>`<td class="n">${(q=>q?q.came+q.tmp+q.ex:0)(x.byPos[p])}</td>`).join('')}</tr>`).join('')+'</tbody>';
+    rowsD.reverse().map(({k,x})=>`<tr${k===M.k?' style="background:var(--soft)"':''}><td>${esc(shortDate(k))}</td><td><div class="bars"><i style="width:${shiftN(x).came/mx*160}px"></i><span>${shiftN(x).came} / ${shiftN(x).plan}</span></div></td><td class="n">${x.tmp}</td><td class="n ${x.abs?'diff':''}">${x.abs}</td><td class="n">${x.late}</td><td class="n">${dur(avg(x))}</td>${PS.map(p=>`<td class="n">${(q=>q?q.came+q.tmp+q.ex:0)(x.byPos[p])}</td>`).join('')}</tr>`).join('')+'</tbody>';
 }
 
 function renderLiveTbl(live,multi,now,isToday){
