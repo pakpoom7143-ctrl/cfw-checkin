@@ -53,9 +53,11 @@ async function getRoster(br, m) {
   if (d && Array.isArray(d.staff)) return linkIds(normStaff(d.staff, m), await peopleFor(br, d.staff)).list;
   return br === 'cfw' && m === '2026-12' && Array.isArray(DEF_ROSTER) ? DEF_ROSTER : [];
 }
+// คนที่หัวหน้าลบออกจากทะเบียน: เก็บไว้พร้อมเวลาที่ลบ (del) เพื่อให้รายงานเก่ายังมีชื่อ กู้คืนได้ และรหัส D- ไม่ถูกใช้ซ้ำ
+const splitPeople = list => { const live = {}, gone = {}; for (const [id, p] of Object.entries(list || {})) if (p) (p.del ? gone : live)[id] = p; return { live, gone }; };
 // ตารางที่เคยบันทึกแบบคอลัมน์เลื่อน: ส่งออกแบบซ่อมแล้ว พร้อม fix บอกหน้าเว็บให้เตือนอัปโหลดใหม่
 async function peopleFor(br, staff) { // อ่านทะเบียนคนเฉพาะเมื่อมีคนที่ช่องรหัสว่าง
-  return staff.some(s => !s.id || String(s.id).startsWith('X-')) ? ((await getDoc(`b/${br}/people`)) || {}).list : null;
+  return staff.some(s => !s.id || String(s.id).startsWith('X-')) ? splitPeople(((await getDoc(`b/${br}/people`)) || {}).list).live : null;
 }
 async function fixRoster(d, m, br) {
   if (!d || !Array.isArray(d.staff)) return d;
@@ -105,7 +107,8 @@ async function personState(br, emp, now) {
   // ไม่มีกะในตาราง (รายวัน) กะข้ามคืนที่ลงครบแล้ว: ยังไม่พ้นช่วงกะ = จบแล้ว ไม่เปิดรอบใหม่
   if (!d && tst == null && !(rowOf(t) || {}).in) { const r = rowOf(y); if (r && r.in && r.out && startOf(codeOf(y)) == null && now <= r.in + len * 36e5) d = { act: 'done', k: y, h: null, r }; }
   if (!d) { const r = rowOf(t); d = r && r.in && r.out ? { act: 'done', k: t, h: null, r } : { act: 'in', k: t, h: null, r }; }
-  const prof = ((ppl || {}).list || {})[emp] || null;
+  const p = ((ppl || {}).list || {})[emp] || null;
+  const prof = p && p.del && d.act !== 'out' ? null : p; // ถูกลบระหว่างอยู่ในงาน: ยังกดพัก/ออกงานของรอบนี้ได้
   return { ...d, len, grace, staff, prof, codeOf };
 }
 function profileOut(emp, s) {
@@ -225,7 +228,7 @@ export default async function handler(req, res) {
           emp = String(reg.emp || '').trim(); const nick = clean(reg.nick);
           if (!/^\d{8}$/.test(emp)) return res.status(400).json({ error: 'รหัสพนักงานต้องเป็นตัวเลข 8 หลัก' });
           if (!nick) return res.status(400).json({ error: 'ใส่ชื่อเล่นก่อน' });
-          regRec = { type, pos, nick, at: now };
+          regRec = { type, pos, nick, at: now, del: null, delBy: null }; // ลงทะเบียนใหม่หลังถูกลบ = กลับมาใช้งานได้
           await merge(`b/${br}/people`, { list: { [emp]: regRec } });
         }
       }
@@ -295,6 +298,7 @@ export default async function handler(req, res) {
       let data = await getDoc(b.path);
       if (kind === 'roster') data = await fixRoster(data, sub, b.path.split('/')[1]);
       if (kind === 'att') data = await fixAtt(b.path, data);
+      if (kind === 'people' && data) { const { live, gone } = splitPeople(data.list); data = { ...data, list: live, gone }; }
       if (b.path === 'g/branches' && data && u.role !== 'admin') data = { list: (data.list || []).filter(x => x.id === u.branch).map(publicBranch) };
       return res.json(data ? { exists: true, data } : { exists: false });
     }
@@ -321,6 +325,16 @@ export default async function handler(req, res) {
         return res.json({ ok: true, at });
       }
       await (b.op === 'set' ? setDoc(b.path, b.data) : merge(b.path, b.data));
+      return res.json({ ok: true });
+    }
+    if (b.op === 'person-del' || b.op === 'person-restore') { // ลบ/กู้คืนคนที่ลงทะเบียน (เวลาเข้า-ออกที่ลงไว้แล้วไม่ถูกแตะ)
+      const br = String(b.branch || ''), emp = String(b.emp || ''), path = `b/${br}/people`;
+      if (!PATH_RE.test(path) || !EMP_RE.test(emp)) return res.status(400).json({ error: 'bad request' });
+      if (!canWrite(u, path)) return res.status(403).json({ error: 'ไม่มีสิทธิ์แก้ไข' });
+      const list = ((await getDoc(path)) || {}).list || {};
+      if (!Object.hasOwn(list, emp) || !list[emp]) return res.status(404).json({ error: 'ไม่พบคนนี้ในทะเบียน' });
+      await merge(path, { list: { [emp]: b.op === 'person-del' ? { del: Date.now(), delBy: u.role } : { del: null, delBy: null } } });
+      for (const k of AL.keys()) if (k.startsWith(`b/${br}/`)) AL.delete(k);
       return res.json({ ok: true });
     }
     if (b.op === 'list') {

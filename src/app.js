@@ -18,7 +18,7 @@ const DEF={title:'Fulfilment CFW · ลงเวลาตามกะ',grace:5,l
   groups:[{id:'m',name:'กะเช้า',from:4,to:7},{id:'a',name:'กะกลาง / บ่าย',from:8,to:20},{id:'n',name:'กะดึก',from:21,to:3}],
   positions:[{name:'Picker',kw:'picker'},{name:'Loader',kw:'loader'},{name:'Planner/Sup',kw:'ffm, sm_, supervisor - delivery, supervisor - operation'},{name:'Support',kw:'support'},{name:'อื่น ๆ',kw:'*'}]};
 const DEFAULT_ROSTER={'cfw|2026-12':__ROSTER__};
-const S={people:{},role:null,branch:null,branches:[],cfg:{...DEF},rosters:{...DEFAULT_ROSTER},days:{},subs:{},day:key(new Date()),filter:'all',kGroup:null,recent:[],clear:0,mon:null};
+const S={people:{},gone:{},role:null,branch:null,branches:[],cfg:{...DEF},rosters:{...DEFAULT_ROSTER},days:{},subs:{},day:key(new Date()),filter:'all',kGroup:null,recent:[],clear:0,mon:null};
 
 /* ---------- settings helpers ---------- */
 const C=()=>S.cfg;
@@ -43,13 +43,15 @@ const rosterFor=(b,k)=>S.rosters[b+'|'+k.slice(0,7)]||null;
 // เก็บตารางจากฐานข้อมูล: __at = เวลาบันทึกล่าสุด ใช้ถามเซิร์ฟเวอร์ว่ามีของใหม่กว่าไหม
 function putRoster(b,m,data){const a=normStaff(data.staff,m);a.__db=1;a.__at=+data.at||0;a.__fix=data.fix||null;a.__links=data.links||null;a.__t=Date.now();S.rosters[b+'|'+m]=a;return a}
 async function loadRoster(b,m){const c=S.rosters[b+'|'+m];try{const j=await call({op:'get',path:P.roster(b,m),...(c&&c.__db&&!(Date.now()-c.__t>6e5&&c.some(s=>String(s.id).startsWith('X-')))?{at:c.__at}:{})});if(j.same)return false;if(j.exists&&Array.isArray(j.data.staff)){putRoster(b,m,j.data);return true}}catch(e){}return false}
-async function loadPeople(b){try{const j=await call({op:'get',path:'b/'+b+'/people'});S.people[b]=j.exists?(j.data.list||{}):{};PPL_AT[b]=Date.now();return true}catch(e){return false}}
+async function loadPeople(b){try{const j=await call({op:'get',path:'b/'+b+'/people'});S.people[b]=j.exists?(j.data.list||{}):{};S.gone[b]=(j.exists&&j.data.gone)||{};PPL_AT[b]=Date.now();return true}catch(e){return false}}
 // คนที่เพิ่งลงชื่อผ่านมือถือ หรือหัวหน้าเพิ่งแก้ข้อมูล: โหลดทะเบียนใหม่ทุก 1 นาที และทันที (ห่างกันอย่างน้อย 5 วิ) เมื่อเจอรหัสที่ไม่รู้จัก
 const PPL_AT={};
 async function freshPeople(b,k){const age=Date.now()-(PPL_AT[b]||0),known=new Set(staffOf(b).map(s=>s.id)),unknown=Object.keys(rows(b,k)).some(id=>!known.has(id));
   if(age>6e4||(unknown&&age>5e3)){PPL_AT[b]=Date.now();if(await loadPeople(b)&&b===S.branch)renderLive()}}
 const TYPES=['ประจำ','สัญญา','รายวัน'];
-const typeOf=(b,o)=>(o.r&&o.r.type)||((S.people[b]||{})[o.s.id]||{}).type||(String(o.s.id).startsWith('D-')?'รายวัน':'ประจำ');
+// คนที่ถูกลบจากทะเบียนแล้ว: ไม่อยู่ในรายชื่อ/ช่องค้นหา แต่เวลาที่เคยลงไว้ยังต้องแสดงชื่อได้
+const pOf=(b,id)=>(S.people[b]||{})[id]||(S.gone[b]||{})[id]||{};
+const typeOf=(b,o)=>(o.r&&o.r.type)||pOf(b,o.s.id).type||(String(o.s.id).startsWith('D-')?'รายวัน':'ประจำ');
 const isDaily=(b,o)=>typeOf(b,o)==='รายวัน';
 const LEAVE=new Set(['ลาป่วย','ลากิจ','พักร้อน']);
 const codeOf=(b,id,k)=>{const r=rosterFor(b,k);if(!r)return '';const s=r.find(x=>x.id===id);return s?(s.d[+k.slice(8)-1]||''):''};
@@ -102,7 +104,7 @@ function statusOf(b,s,k,now){
 }
 function dayList(b,k,now){
   const ids=new Set((rosterFor(b,k)||[]).map(s=>s.id));for(const id of Object.keys(rows(b,k)))ids.add(id);
-  return [...ids].map(id=>{const r=rows(b,k)[id]||{},p=(S.people[b]||{})[id]||{};return (rosterFor(b,k)||[]).find(s=>s.id===id)||staffById(b,id)||{id,name:r.name||p.name||'',nick:r.nick||p.nick||id,pos:r.pos||p.pos||''}}).map(s=>statusOf(b,s,k,now));
+  return [...ids].map(id=>{const r=rows(b,k)[id]||{},p=pOf(b,id);return (rosterFor(b,k)||[]).find(s=>s.id===id)||staffById(b,id)||{id,name:r.name||p.name||'',nick:r.nick||p.nick||id,pos:r.pos||p.pos||''}}).map(s=>statusOf(b,s,k,now));
 }
 function summarize(list){
   const plan=list.filter(o=>o.plan),show=list.filter(o=>o.in),w=list.filter(o=>o.work!=null);
@@ -295,7 +297,34 @@ function renderOffice(){
   const A=list.filter(o=>o.isAbs||o.missing);
   $('audit').innerHTML=A.length?'<thead><tr><th>ชื่อ</th><th>ตำแหน่ง</th><th>กะ</th><th>สถานะ</th><th>เหตุผล</th><th>หมายเหตุ</th></tr></thead><tbody>'+A.map(o=>`<tr><td><b>${esc(o.s.nick)}</b></td><td>${esc(o.pos)}</td><td>${pad(o.h)}:00</td><td><span class="tag ${o.tag[0]}">${esc(o.missing?o.tag[1]:'ไม่มาทำงาน')}</span></td><td><select data-abs="${esc(o.s.id)}">${REASONS.map(r=>`<option ${((o.r.abs||{}).reason||'')===r?'selected':''} value="${esc(r)}">${r||'— เลือก —'}</option>`).join('')}</select></td><td><input data-absn="${esc(o.s.id)}" value="${esc((o.r.abs||{}).note||'')}" placeholder="เช่น โทรแจ้ง 06:10"></td></tr>`).join('')+'</tbody>':'<tbody><tr><td class="note">ยังไม่มีคนขาดในวันนี้</td></tr></tbody>';
 }
-function renderLive(){renderKiosk();renderOffice()}
+function renderLive(){renderKiosk();renderOffice();regCount()}
+
+/* ---------- office: รายชื่อคนที่ลงทะเบียน (ดู / ลบ / กู้คืน) ---------- */
+const regCount=()=>{$('regN').textContent=S.people[S.branch]?Object.keys(S.people[S.branch]).length:'…'};
+function renderReg(){
+  const b=S.branch,q=$('rgQ').value.trim().toLowerCase(),ft=$('rgType').value;
+  const at=t=>t?new Date(t).toLocaleDateString('th-TH',{day:'numeric',month:'short',year:'2-digit'})+' '+hm(t):'-';
+  const type=(id,p)=>p.type||(id.startsWith('D-')?'รายวัน':'ประจำ');
+  const L=(M,by)=>Object.entries(M||{}).filter(([id,p])=>(!ft||type(id,p)===ft)&&(!q||[id,p.nick,p.name].some(v=>String(v||'').toLowerCase().includes(q)))).sort((x,y)=>(y[1][by]||0)-(x[1][by]||0));
+  const t=key(new Date()),on=id=>[t,addDays(t,-1)].some(k=>{const r=rows(b,k)[id];return r&&r.in&&!r.out&&Date.now()-r.in<12*36e5});
+  const who=(id,p)=>`<td><b>${esc(p.nick||id)}</b> <span class="note">${esc(p.name||'')}</span></td><td>${esc(id)}</td><td>${esc(type(id,p))}</td><td>${esc(p.pos||'-')}</td>`;
+  const A=L(S.people[b],'at'),G=L(S.gone[b],'del'),all=Object.keys(S.people[b]||{}).length;
+  $('rgSub').textContent=brName(b)+' · '+(A.length===all?all+' คน':'พบ '+A.length+' จาก '+all+' คน');
+  $('rgList').innerHTML='<thead><tr><th>ชื่อ</th><th>รหัส</th><th>ประเภท</th><th>ตำแหน่ง</th><th>ลงทะเบียนเมื่อ</th><th></th></tr></thead><tbody>'+(A.map(([id,p])=>`<tr>${who(id,p)}<td>${at(p.at)}${on(id)?' <span class="tag ok">อยู่ในงาน</span>':''}${selfReg(b,id)?'':' <span class="tag wait">อยู่ในตารางกะ</span>'}</td><td><button type="button" class="rgDel" data-del="${esc(id)}">ลบ</button></td></tr>`).join('')||`<tr><td colspan="6" class="note">${all?'ไม่พบชื่อที่ค้นหา':'ยังไม่มีคนลงทะเบียนในสาขานี้'}</td></tr>`)+'</tbody>';
+  $('rgGone').hidden=!G.length;$('rgGoneN').textContent=G.length;
+  $('rgOld').innerHTML='<thead><tr><th>ชื่อ</th><th>รหัส</th><th>ประเภท</th><th>ตำแหน่ง</th><th>ลบเมื่อ</th><th></th></tr></thead><tbody>'+G.map(([id,p])=>`<tr>${who(id,p)}<td>${at(p.del)}</td><td><button type="button" data-back="${esc(id)}">กู้คืน</button></td></tr>`).join('')+'</tbody>';
+}
+async function openReg(){const b=S.branch;$('rgQ').value='';$('rgType').value='';$('rgMsg').textContent='กำลังโหลด…';renderReg();if(!$('regDlg').open)$('regDlg').showModal();
+  const ok=await loadPeople(b);if(b!==S.branch)return;$('rgMsg').textContent=ok?'':'โหลดรายชื่อล่าสุดไม่สำเร็จ ลองปิดแล้วเปิดใหม่';renderReg();regCount()}
+async function regAct(btn,id,del){const b=S.branch,p=pOf(b,id),n=[p.nick,p.name].filter(Boolean).join(' · ')||id;
+  if(del&&!confirm('ลบ '+n+' ('+id+') ออกจากรายชื่อคนลงทะเบียน?\n\nเวลาเข้า-ออกที่ลงไว้แล้วยังอยู่ในรายงาน'+(selfReg(b,id)?'\nถ้าจะมาทำงานอีก ต้องสแกน QR ลงทะเบียนใหม่ หรือกดกู้คืน':'\nคนนี้อยู่ในตารางกะ ชื่อในตารางกะจะไม่ถูกลบ')))return;
+  btn.disabled=true;$('rgMsg').textContent='กำลังบันทึก…';
+  try{await call({op:del?'person-del':'person-restore',branch:b,emp:id});await loadPeople(b);$('rgMsg').textContent=(del?'ลบ ':'กู้คืน ')+n+' แล้ว'}
+  catch(e){$('rgMsg').textContent=(del?'ลบ':'กู้คืน')+'ไม่สำเร็จ: '+e.message}
+  renderReg();renderLive()}
+$('regBtn').onclick=openReg;$('rgClose').onclick=()=>$('regDlg').close();
+$('rgQ').addEventListener('input',renderReg);$('rgType').addEventListener('change',renderReg);
+$('regDlg').addEventListener('click',e=>{const t=e.target.closest('[data-del],[data-back]');if(t)regAct(t,t.dataset.del||t.dataset.back,!!t.dataset.del)});
 
 /* ---------- month data (office per-person + monitor) ---------- */
 async function loadMonthData(br,m){
@@ -449,7 +478,7 @@ $('dlgF').addEventListener('submit',e=>{if(e.submitter&&e.submitter.value!=='sav
   const patch={note:$('dNote').value.trim(),...(same?{}:{in:tin,out:tout,via:'manual'}),...(h==null&&(r.grp||'')!==$('dGrp').value?{grp:$('dGrp').value||null}:{})};
   if($('dReg').hidden)return void writeRec(b,k,editId,patch).catch(()=>{});
   const id=editId,name=$('dName').value.trim().slice(0,60),info={name,nick:$('dNick').value.trim().slice(0,60)||name.split(' ')[0]||id,pos:$('dPos').value,type:$('dType').value};
-  call({op:'merge',path:'b/'+b+'/people',data:{list:{[id]:info}}}).then(()=>{(S.people[b]=S.people[b]||{})[id]={...(S.people[b][id]||{}),...info};return writeRec(b,k,id,{...patch,...info})}).catch(e=>banner('บันทึกไม่สำเร็จ: '+e.message))});
+  call({op:'merge',path:'b/'+b+'/people',data:{list:{[id]:info}}}).then(()=>{const M=(S.gone[b]||{})[id]?S.gone[b]:S.people[b]=S.people[b]||{};M[id]={...(M[id]||{}),...info};return writeRec(b,k,id,{...patch,...info})}).catch(e=>banner('บันทึกไม่สำเร็จ: '+e.message))});
 
 /* ---------- routing / roles ---------- */
 const VIEWS={kiosk:['kiosk'],office:['office'],monitor:['monitor'],shift:['shift'],report:['report'],setup:['setup']};

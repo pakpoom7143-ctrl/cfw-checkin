@@ -127,6 +127,7 @@ summary{cursor:pointer;font-weight:700;min-height:32px}
 textarea{width:100%;min-height:140px;font-size:13px}
 dialog{border:1px solid var(--line);border-radius:16px;background:var(--bg);color:var(--ink);max-width:420px;width:calc(100% - 32px)}
 dialog::backdrop{background:#0008}
+#regDlg{max-width:860px;max-height:calc(100dvh - 32px)}.rgH{display:flex;justify-content:space-between;align-items:start;gap:12px;margin-bottom:10px}.rgH p{margin:2px 0 0}#rgMsg{min-height:1.5em;margin:8px 0}.rgDel{color:var(--red);border-color:var(--red)}
 .row{display:flex;flex-wrap:wrap;gap:10px;align-items:end}
 .row label{display:flex;flex-direction:column;font-size:13px;color:var(--mute);gap:4px;flex:1}
 .note{font-size:13px;color:var(--mute)}
@@ -340,6 +341,7 @@ table.rv{border-collapse:collapse;font-size:13px;color:#0c0c0c;background:#fff;w
     <button id="toToday">วันนี้</button>
     <label>ตำแหน่ง<select id="fPos"></select></label>
     <label>ประเภท<select id="fType"><option value="">ทุกประเภท</option><option>ประจำ</option><option>สัญญา</option><option>รายวัน</option></select></label>
+    <button id="regBtn">👥 รายชื่อคนลงทะเบียน (<span id="regN">…</span>)</button>
   </div>
   <div class="kpis" id="kpis"></div>
   <div class="dg">
@@ -463,6 +465,14 @@ table.rv{border-collapse:collapse;font-size:13px;color:#0c0c0c;background:#fff;w
   <div class="row"><button class="pri" id="sShCopy">คัดลอกสคริปต์</button><button id="sShNew">เปลี่ยนกุญแจ</button><span class="note" id="sShMsg"></span></div>
   <textarea id="sShTxt" readonly hidden rows="8" style="width:100%;margin-top:10px;font:12px/1.5 monospace" aria-label="สคริปต์สำหรับ Google Sheet"></textarea>
 </main>
+
+<dialog id="regDlg" aria-labelledby="rgT">
+  <div class="rgH"><div><h3 id="rgT">รายชื่อคนลงทะเบียน</h3><p class="note" id="rgSub"></p></div><button type="button" id="rgClose">✕ ปิด</button></div>
+  <div class="row"><label>ค้นหา<input id="rgQ" type="search" placeholder="ชื่อ ชื่อเล่น หรือรหัส"></label><label>ประเภท<select id="rgType"><option value="">ทุกประเภท</option><option>ประจำ</option><option>สัญญา</option><option>รายวัน</option></select></label></div>
+  <p class="note" id="rgMsg" role="status"></p>
+  <div class="scroll"><table class="stack" id="rgList"></table></div>
+  <details id="rgGone" hidden><summary>ลบแล้ว (<span id="rgGoneN">0</span>) · กดเพื่อดูหรือกู้คืน</summary><div class="scroll"><table class="stack" id="rgOld"></table></div></details>
+</dialog>
 
 <dialog id="dlg"><form method="dialog" id="dlgF">
   <h3 id="dlgT"></h3><p class="note" id="dlgS"></p>
