@@ -25,6 +25,26 @@ async function getDoc(path) {
 }
 const merge = (path, data) => sb('rpc/kv_merge', { method: 'POST', body: JSON.stringify({ p_path: path, p_patch: data }) });
 const setDoc = (path, data) => sb('kv?on_conflict=path', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates' }, body: JSON.stringify({ path, data, updated_at: new Date().toISOString() }) });
+// แก้ g/branches แบบไม่ทับกัน: เขียนได้เฉพาะเมื่อยังเป็นฉบับที่เพิ่งอ่าน ถ้ามีคนแก้แทรกให้อ่านใหม่แล้วคิดใหม่ (fn คืน { list } หรือ { error })
+async function editBranches(fn) {
+  const at = 'kv?path=eq.' + encodeURIComponent('g/branches');
+  for (let i = 0; i < 5; i++) {
+    const row = ((await sb(at + '&select=data,updated_at')) || [])[0], data = (row && row.data) || {};
+    const r = fn(Array.isArray(data.list) ? data.list : []);
+    if (r.error) return r;
+    if (!row) { await setDoc('g/branches', { list: r.list }); return r; }
+    const done = await sb(at + '&select=path&updated_at=eq.' + encodeURIComponent(row.updated_at), { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ data: { ...data, list: r.list }, updated_at: new Date().toISOString() }) });
+    if (done && done.length) return r;
+  }
+  return { status: 409, error: 'มีคนบันทึกพร้อมกัน ลองอีกครั้ง' };
+}
+// รหัสที่สาขาเปลี่ยนเองได้: ช่องในข้อมูลสาขา และช่องเก็บเวลาที่เปลี่ยน
+const PIN_OF = { sup: ['supPin', 'supAt'], hr: ['hrPin', 'hrAt'] };
+const HR_RE = /^HRM\d{3}-[A-Z0-9]{6,20}$/;
+const upper = v => String(v || '').toUpperCase();
+const pinsOf = b => [b.supPin, b.hrPin, b.kioskPin].filter(Boolean).map(upper);
+// เดาง่าย: ตัวเดียวซ้ำทั้งหมด หรือเลขเรียงกัน เช่น 123456 / 987654
+const weakPin = p => /^(.)\1*$/.test(p) || '01234567890'.includes(p) || '09876543210'.includes(p);
 const publicBranch = b => ({ id: b.id, name: b.name, lat: b.lat, lng: b.lng, radius: b.radius, geo: !!b.geo });
 function distM(a, b, c, d) {
   const R = 6371000, r = x => x * Math.PI / 180;
@@ -288,6 +308,21 @@ export default async function handler(req, res) {
         branches: u.role === 'admin' ? list : list.filter(x => x.id === u.branch).map(publicBranch) });
     }
 
+    if (b.op === 'chpin') { // หัวหน้าสาขา / HR เปลี่ยนรหัสของตัวเอง ยืนยันด้วยรหัสเดิม มีผลทันที
+      const F = u.role === 'sup' && PIN_OF[u.by];
+      if (!F) return res.status(403).json({ error: 'รหัสนี้เปลี่ยนเองไม่ได้ ให้ HO เปลี่ยนให้' });
+      const [pin, at] = F, hr = u.by === 'hr', old = String(b.old || '').trim(), raw = String(b.next || '').trim(), next = hr ? raw.toUpperCase() : raw;
+      const r = await editBranches(list => {
+        const me = list.find(x => x.id === u.branch), cur = (me && me[pin]) || '';
+        if (!cur || (hr ? upper(old) !== upper(cur) : old !== cur)) return { status: 400, error: 'รหัสเดิมไม่ถูกต้อง' };
+        if (hr ? !HR_RE.test(next) || next.slice(0, 7) !== upper(cur).slice(0, 7) : !/^[A-Za-z0-9]{6,20}$/.test(next)) return { status: 400, error: 'รหัสใหม่ต้องเป็นตัวอักษรอังกฤษหรือตัวเลข 6-20 ตัว ไม่เว้นวรรค' };
+        if (upper(next) === upper(cur)) return { status: 400, error: 'รหัสใหม่ต้องไม่ซ้ำกับรหัสเดิม' };
+        // ใช้ข้อความเดียวกันทั้งเดาง่ายและซ้ำกับคนอื่น เพื่อไม่บอกใบ้ว่ารหัสนี้มีสาขาอื่นใช้อยู่
+        if (weakPin(hr ? next.slice(7) : next) || upper(next) === upper(CODE) || list.some(x => pinsOf(x).includes(upper(next)))) return { status: 400, error: 'รหัสนี้ใช้ไม่ได้ กรุณาตั้งรหัสอื่นที่เดายากกว่านี้' };
+        return { list: list.map(x => x === me ? { ...x, [pin]: next, [at]: Date.now() } : x) };
+      });
+      return r.error ? res.status(r.status).json({ error: r.error }) : res.json({ ok: true });
+    }
     if (b.op === 'sheetkey') {
       if (u.role !== 'admin') return res.status(403).json({ error: 'ไม่มีสิทธิ์' });
       let k = b.renew ? null : ((await getDoc('g/sheetlog')) || {}).key;
@@ -320,6 +355,27 @@ export default async function handler(req, res) {
       if (!canWrite(u, b.path)) return res.status(403).json({ error: 'ไม่มีสิทธิ์แก้ไข' });
       if (JSON.stringify(b.data).length > 300000) return res.status(413).json({ error: 'too large' });
       const [, br, kind, sub] = b.path.split('/');
+      if (b.path === 'g/branches') {
+        // base = รายชื่อสาขาตอนที่หน้า Setup โหลด: รหัสที่สาขาเปลี่ยนเองหลังจากนั้นต้องไม่ถูกทับด้วยค่าเก่าที่ค้างบนจอ
+        if (b.op !== 'set' || !Array.isArray(b.data.list)) return res.status(400).json({ error: 'bad request' });
+        if (!Array.isArray(b.base)) return res.status(409).json({ error: 'เว็บอัปเดตแล้ว กดรีเฟรชหน้านี้ก่อนบันทึก', code: 'stale' });
+        const r = await editBranches(cur => {
+          const kept = [], seen = new Set();
+          const list = b.data.list.map(x => {
+            const c = cur.find(y => y.id === x.id), o = b.base.find(y => y && y.id === x.id), n = { ...x };
+            for (const [pin, at] of Object.values(PIN_OF)) {
+              delete n[at];
+              if (!c) continue;
+              if (o && (x[pin] || '') === (o[pin] || '') && (c[pin] || '') !== (o[pin] || '')) { n[pin] = c[pin] || ''; kept.push(x.id); }
+              if (c[at] && n[pin] === c[pin]) n[at] = c[at];
+            }
+            return n;
+          });
+          for (const x of list) for (const p of pinsOf(x)) { if (seen.has(p) || p === upper(CODE)) return { status: 409, error: 'รหัสซ้ำกัน (สาขา ' + x.id + ') ทุกรหัสต้องไม่ซ้ำกัน' }; seen.add(p); }
+          return { list, kept: [...new Set(kept)] };
+        });
+        return r.error ? res.status(r.status).json({ error: r.error }) : res.json({ ok: true, list: r.list, kept: r.kept });
+      }
       if (kind === 'roster') {
         if (b.op !== 'set' || !Array.isArray(b.data.staff) || !b.data.staff.length) return res.status(400).json({ error: 'ตารางกะว่าง' });
         const cur = await getDoc(b.path), cat = +(cur || {}).at || 0;
