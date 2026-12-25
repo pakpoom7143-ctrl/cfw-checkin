@@ -35,7 +35,10 @@ const brName=id=>(S.branches.find(b=>b.id===id)||{}).name||id;
 
 /* ---------- API ---------- */
 const API={code:''};try{API.code=localStorage.getItem('cfw-code')||''}catch(e){}
-async function call(body){const r=await fetch('/api/db',{method:'POST',headers:{'Content-Type':'application/json','x-access-code':API.code},body:JSON.stringify(body)});const j=await r.json().catch(()=>({}));if(!r.ok){const e=new Error(j.error||('HTTP '+r.status));e.status=r.status;e.code=j.code;e.info=j;throw e}return j}
+async function call(body){const used=API.code,r=await fetch('/api/db',{method:'POST',headers:{'Content-Type':'application/json','x-access-code':used},body:JSON.stringify(body)});const j=await r.json().catch(()=>({}));
+  // รหัสถูกเปลี่ยนจากเครื่องอื่น: กลับไปหน้าใส่รหัส แทนที่จะค้างด้วยข้อมูลเก่า
+  if(r.status===401&&S.role&&used===API.code&&!API.busy){logout();$('gateM').textContent='รหัสนี้ถูกเปลี่ยนแล้ว ใส่รหัสใหม่เพื่อใช้งานต่อ'}
+  if(!r.ok){const e=new Error(j.error||('HTTP '+r.status));e.status=r.status;e.code=j.code;e.info=j;throw e}return j}
 const P={att:(b,k)=>'b/'+b+'/att/'+k,roster:(b,m)=>'b/'+b+'/roster/'+m};
 
 /* ---------- roster & days ---------- */
@@ -408,10 +411,17 @@ function renderSetup(){
   $('sTitle').value=c.title||'';$('sGrace').value=c.grace??5;$('sLen').value=c.len??9;
   $('sGroups').innerHTML='<thead><tr><th>ชื่อกลุ่มกะ</th><th>เริ่มตั้งแต่ (ชม.)</th><th>ถึง (ชม.)</th></tr></thead><tbody>'+GROUPS().map(g=>`<tr data-id="${esc(g.id)}"><td><input data-k="name" value="${esc(g.name)}"></td><td><input data-k="from" type="number" min="0" max="23" value="${esc(g.from)}"></td><td><input data-k="to" type="number" min="0" max="23" value="${esc(g.to)}"></td></tr>`).join('')+'</tbody>';
   posRows(POSL());
-  brRows(S.branches.length?S.branches:[{id:'cfw',name:'Fulfilment CFW',radius:200,geo:false}]);
+  brShow();freshBranches();
 }
+// S.brBase = ข้อมูลสาขาที่แสดงอยู่ตอนโหลด ส่งไปพร้อมการบันทึก เพื่อไม่ให้ทับรหัสที่สาขาเพิ่งเปลี่ยนเอง
+function brShow(){S.brBase=S.branches;brRows(S.branches.length?S.branches:[{id:'cfw',name:'Fulfilment CFW',radius:200,geo:false}])}
+async function freshBranches(){const was=JSON.stringify(readRows($('sBr')));
+  try{const j=await call({op:'get',path:'g/branches'});if(S.role!=='admin'||!j.exists||JSON.stringify(readRows($('sBr')))!==was)return;S.branches=j.data.list||[];brShow()}
+  catch(e){$('sBrMsg').textContent='โหลดรหัสล่าสุดไม่สำเร็จ: '+e.message}}
+// บอก HO ว่ารหัสช่องนี้สาขาเปลี่ยนเองเมื่อไหร่
+function pinNote(b,pin,at){const o=(S.brBase||[]).find(x=>x.id===b.id);if(!o||!o[at]||o[pin]!==b[pin])return '';const d=new Date(o[at]);return `<small class="note" style="display:block">สาขาเปลี่ยนเอง ${d.getDate()} ${esc(TH_MON[d.getMonth()])} ${hm(o[at])}</small>`}
 function posRows(L){$('sPos').innerHTML='<thead><tr><th>ชื่อกลุ่ม</th><th>คำที่ใช้จับคู่ (คั่นด้วย ,)</th><th></th></tr></thead><tbody>'+L.map(p=>`<tr><td><input data-k="name" value="${esc(p.name)}"></td><td><input data-k="kw" value="${esc(p.kw)}"></td><td><button data-del>ลบ</button></td></tr>`).join('')+'</tbody>'}
-function brRows(L){$('sBr').innerHTML='<thead><tr><th>รหัสสาขา</th><th>ชื่อสาขา</th><th>Latitude</th><th>Longitude</th><th>รัศมี (ม.)</th><th>จำกัดพื้นที่</th><th>PIN หัวหน้าสาขา</th><th>รหัส HR สาขา</th><th>PIN จุดลงเวลา</th><th></th></tr></thead><tbody>'+L.map(b=>`<tr><td><input data-k="id" value="${esc(b.id)}" placeholder="bkk-01"></td><td><input data-k="name" value="${esc(b.name)}"></td><td><input data-k="lat" inputmode="decimal" value="${esc(b.lat??'')}"></td><td><input data-k="lng" inputmode="decimal" value="${esc(b.lng??'')}"></td><td><input data-k="radius" type="number" value="${esc(b.radius??200)}"></td><td><input data-k="geo" type="checkbox" ${b.geo?'checked':''}></td><td><input data-k="supPin" value="${esc(b.supPin||'')}" placeholder="6 ตัวขึ้นไป"></td><td><input data-k="hrPin" value="${esc(b.hrPin||'')}" placeholder="HRM001-XXXXXX" autocapitalize="characters" style="min-width:150px"></td><td><input data-k="kioskPin" value="${esc(b.kioskPin||'')}" placeholder="6 ตัวขึ้นไป"></td><td><button data-here>ใช้ตำแหน่งนี้</button> <button data-del>ลบ</button></td></tr>`).join('')+'</tbody>'}
+function brRows(L){$('sBr').innerHTML='<thead><tr><th>รหัสสาขา</th><th>ชื่อสาขา</th><th>Latitude</th><th>Longitude</th><th>รัศมี (ม.)</th><th>จำกัดพื้นที่</th><th>PIN หัวหน้าสาขา</th><th>รหัส HR สาขา</th><th>PIN จุดลงเวลา</th><th></th></tr></thead><tbody>'+L.map(b=>`<tr><td><input data-k="id" value="${esc(b.id)}" placeholder="bkk-01"></td><td><input data-k="name" value="${esc(b.name)}"></td><td><input data-k="lat" inputmode="decimal" value="${esc(b.lat??'')}"></td><td><input data-k="lng" inputmode="decimal" value="${esc(b.lng??'')}"></td><td><input data-k="radius" type="number" value="${esc(b.radius??200)}"></td><td><input data-k="geo" type="checkbox" ${b.geo?'checked':''}></td><td><input data-k="supPin" value="${esc(b.supPin||'')}" placeholder="6 ตัวขึ้นไป">${pinNote(b,'supPin','supAt')}</td><td><input data-k="hrPin" value="${esc(b.hrPin||'')}" placeholder="HRM001-XXXXXX" autocapitalize="characters" style="min-width:150px">${pinNote(b,'hrPin','hrAt')}</td><td><input data-k="kioskPin" value="${esc(b.kioskPin||'')}" placeholder="6 ตัวขึ้นไป"></td><td><button data-here>ใช้ตำแหน่งนี้</button> <button data-del>ลบ</button></td></tr>`).join('')+'</tbody>'}
 // รหัส HR = HRM + เลขลำดับสาขา 3 หลัก + ส่วนสุ่ม (ไม่ใช้ตัวที่อ่านสับสน 0/O 1/I/L) เลขลำดับอย่างเดียวเดาได้ จึงใช้เป็นรหัสเข้าไม่ได้
 const HR_RE=/^HRM\d{3}-[A-Z0-9]{6,}$/;
 function hrCode(n){const A='23456789ABCDEFGHJKMNPQRSTUVWXYZ';let s='';while(s.length<6)for(const x of crypto.getRandomValues(new Uint8Array(12)))if(x<248&&s.length<6)s+=A[x%31];return 'HRM'+String(n).padStart(3,'0')+'-'+s}
@@ -432,7 +442,7 @@ async function saveBranches(){
     if(b.geo&&(b.lat==null||b.lng==null||isNaN(b.lat)||isNaN(b.lng)))return $('sBrMsg').textContent='สาขา '+b.id+' เปิดจำกัดพื้นที่แต่ยังไม่ใส่พิกัด';
     b.hrPin=(b.hrPin||'').toUpperCase();if(b.hrPin&&!HR_RE.test(b.hrPin))return $('sBrMsg').textContent='รหัส HR ของสาขา '+b.id+' ต้องเป็นแบบ HRM001-XXXXXX (ตัวอักษรอังกฤษ/ตัวเลขต่อท้าย 6 ตัวขึ้นไป)';
     for(const p of [b.supPin,b.hrPin,b.kioskPin]){if(!p)continue;if(p.length<6)return $('sBrMsg').textContent='PIN ของสาขา '+b.id+' ต้องยาว 6 ตัวขึ้นไป';if(pins.has(p))return $('sBrMsg').textContent='PIN ซ้ำกัน ('+b.id+') ทุก PIN ต้องไม่ซ้ำกัน';pins.add(p)}}
-  try{await call({op:'set',path:'g/branches',data:{list:L}});S.branches=L;fillBrSel();$('sBrMsg').textContent='บันทึกแล้ว '+L.length+' สาขา'}catch(e){$('sBrMsg').textContent='บันทึกไม่สำเร็จ: '+e.message}
+  try{const j=await call({op:'set',path:'g/branches',data:{list:L},base:S.brBase||[]});S.branches=j.list;brShow();fillBrSel();$('sBrMsg').textContent='บันทึกแล้ว '+L.length+' สาขา'+(j.kept.length?' · คงรหัสใหม่ที่สาขาเพิ่งเปลี่ยนเอง: '+j.kept.map(brName).join(', '):'')}catch(e){$('sBrMsg').textContent='บันทึกไม่สำเร็จ: '+e.message}
 }
 
 // สคริปต์ Google Sheet: ใส่ที่อยู่เว็บและกุญแจให้พร้อมวาง (ลิงก์พรีวิวของ Vercel ใช้ระยะยาวไม่ได้ จึงชี้เว็บจริงเสมอ)
@@ -504,6 +514,7 @@ function route(){
   for(const x of Object.keys(VIEWS))$(x).hidden=x!==v;
   for(const [id,x] of [['navK','kiosk'],['navO','office'],['navM','monitor'],['navE','shift'],['navR','report'],['navS','setup']]){$(id).hidden=!allowed(x);if(x===v)$(id).setAttribute('aria-current','page');else $(id).removeAttribute('aria-current')}
   $('brSel').hidden=S.role!=='admin'||v==='monitor'||v==='setup'||v==='report'||v==='shift';
+  $('chPin').hidden=S.role!=='sup';
   if(v==='report')initReport();
   if(v==='shift')initShift();
   if(v==='kiosk'){setTimeout(()=>$('q').focus(),50);loadWx()}
@@ -593,8 +604,24 @@ $('sPos').addEventListener('click',e=>{if(e.target.closest('[data-del]')){e.targ
 $('sBrAdd').onclick=()=>{const L=readRows($('sBr'));L.push({id:'',name:'',radius:200,geo:true});brRows(L)};
 $('sBr').addEventListener('click',async e=>{const tr=e.target.closest('tr');if(e.target.closest('[data-del]')){tr.remove();return}
   if(e.target.closest('[data-here]')){const btn=e.target;btn.textContent='กำลังหา…';try{const g=await getGeo();tr.querySelector('[data-k=lat]').value=g.lat.toFixed(6);tr.querySelector('[data-k=lng]').value=g.lng.toFixed(6);btn.textContent='±'+Math.round(g.acc)+' ม.'}catch(err){btn.textContent='ไม่ได้';$('sBrMsg').textContent=err.message}}});
-function logout(){try{localStorage.removeItem('cfw-code')}catch(e){}API.code='';S.role=null;for(const kk of Object.keys(S.subs)){S.subs[kk].stop();delete S.subs[kk]}$('gate').hidden=false;$('gateM').textContent='';$('gateC').value=''}
+function logout(){for(const d of document.querySelectorAll('dialog[open]'))d.close();try{localStorage.removeItem('cfw-code')}catch(e){}API.code='';S.role=null;for(const kk of Object.keys(S.subs)){S.subs[kk].stop();delete S.subs[kk]}$('gate').hidden=false;$('gateM').textContent='';$('gateC').value=''}
 $('logout').onclick=logout;
+/* ---------- หัวหน้าสาขา / HR เปลี่ยนรหัสเข้าใช้ของตัวเอง ---------- */
+$('chPin').onclick=()=>{const hr=S.by==='hr';$('pwF').reset();pwShow();$('pwM').textContent='';$('pwForm').hidden=false;$('pwOk').hidden=true;
+  $('pwS').textContent=whoRole(S.by)+' · '+brName(S.branch);$('pwPre').hidden=!hr;$('pwPre').textContent=hr?API.code.slice(0,7).toUpperCase():'';$('pwDlg').showModal()};
+function pwShow(){for(const i of ['pwOld','pwNew','pwNew2'])$(i).type=$('pwEye').checked?'text':'password'}
+$('pwEye').onchange=pwShow;$('pwF').addEventListener('input',()=>{$('pwM').textContent=''});$('pwX').onclick=$('pwDone').onclick=()=>$('pwDlg').close();
+$('pwF').addEventListener('submit',async e=>{e.preventDefault();const M=$('pwM'),pre=S.by==='hr'?$('pwPre').textContent:'';
+  // HR พิมพ์มาทั้งรหัส (รวม HRM001-) ก็รับ
+  const full=v=>{v=v.trim();if(!pre)return v;v=v.toUpperCase();return v.startsWith(pre)?v:pre+v};
+  const next=full($('pwNew').value);
+  if(next!==full($('pwNew2').value))return M.textContent='รหัสใหม่ 2 ช่องไม่ตรงกัน';
+  if(!/^[A-Za-z0-9]{6,20}$/.test(next.slice(pre.length)))return M.textContent='รหัสใหม่ต้องเป็นตัวอักษรอังกฤษหรือตัวเลข 6-20 ตัว ไม่เว้นวรรค';
+  $('pwGo').disabled=true;API.busy=true;M.textContent='กำลังเปลี่ยนรหัส…';
+  try{await call({op:'chpin',old:$('pwOld').value.trim(),next});API.code=next;try{localStorage.setItem('cfw-code',next)}catch(x){}
+    $('pwF').reset();$('pwForm').hidden=true;$('pwOk').hidden=false;$('pwCode').textContent=next}
+  catch(x){M.textContent=x.status===401?'รหัสนี้ถูกเปลี่ยนไปแล้ว ออกจากระบบแล้วเข้าใหม่ด้วยรหัสล่าสุด':x.message}
+  finally{$('pwGo').disabled=false;API.busy=false}});
 
 
 
@@ -827,7 +854,7 @@ async function login(code){
   API.code=code;let j;
   try{j=await call({op:'ping'})}catch(e){$('gate').hidden=false;$('gateM').textContent=e.status===401?(code?'รหัสไม่ถูกต้อง':''):'เชื่อมต่อเซิร์ฟเวอร์ไม่ได้: '+e.message;return}
   try{localStorage.setItem('cfw-code',code)}catch(e){}
-  $('gate').hidden=true;S.role=j.role;S.cfg={...DEF,...(j.settings||{})};S.branches=j.branches||[];applyCfg();
+  $('gate').hidden=true;S.role=j.role;S.by=j.by||j.role;S.cfg={...DEF,...(j.settings||{})};S.branches=j.branches||[];applyCfg();
   let b=j.branch;if(!b){try{b=localStorage.getItem('cfw-branch')}catch(e){}if(!S.branches.find(x=>x.id===b))b=(S.branches[0]||{}).id||'cfw'}
   if(!S.branches.length)S.branches=[{id:b,name:b==='cfw'?'Fulfilment CFW':b}];
   $('mode').textContent=j.role==='admin'?'HO (ทุกสาขา)':(whoRole(j.by||j.role)||'จุดลงเวลา')+' · '+brName(b);

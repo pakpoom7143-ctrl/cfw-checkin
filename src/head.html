@@ -135,7 +135,7 @@ dialog::backdrop{background:#0008}
 @media(max-width:900px){#kiosk{grid-template-columns:minmax(0,1fr)}.shifts{grid-template-columns:minmax(0,1fr)}.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.kpi{border-bottom:1px solid var(--line)}}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
-#gate[hidden]{display:none!important}
+#gate[hidden],#chPin[hidden],#pwPre[hidden],#pwForm[hidden]{display:none!important}#pwForm{display:grid;gap:12px}
 /* ---- สีบริษัท (จาก PowerPoint template): แดง #D50D2A, น้ำเงิน #0068B3, กรม #001840, เหลือง #FFE000 ---- */
 :root{--brand:#d50d2a;--bblue:#0068b3;--navy:#001840;--hi:#ffe000}
 body{background:repeating-radial-gradient(circle at 0 100%,#0000 0 26px,light-dark(#0000000b,#ffffff09) 26px 28px) 0 100%/440px 440px no-repeat fixed,var(--bg)}
@@ -295,6 +295,7 @@ table.rv{border-collapse:collapse;font-size:13px;color:#0c0c0c;background:#fff;w
   <nav>
     <select id="brSel" aria-label="เลือกสาขา" hidden></select>
     <a href="#kiosk" id="navK">จุดลงเวลา</a><a href="#office" id="navO">Back-office</a><a href="#monitor" id="navM">Monitor</a><a href="#shift" id="navE">ตารางกะ</a><a href="#report" id="navR">Report</a><a href="#setup" id="navS" hidden>Setup</a>
+    <button id="chPin" hidden>เปลี่ยนรหัส</button>
     <button id="logout">ออกจากระบบ</button>
   </nav>
 </header>
@@ -460,7 +461,7 @@ table.rv{border-collapse:collapse;font-size:13px;color:#0c0c0c;background:#fff;w
   <div class="row" style="margin-top:16px"><button class="pri" id="sSave">บันทึกตั้งค่าทั่วไป</button><span class="note" id="sMsg"></span></div>
 
   <h2>สาขา</h2>
-  <p class="sub">รหัสสาขาใช้ตัวอักษรอังกฤษเล็ก/ตัวเลข/ขีด (เช่น cfw, bkk-01) ตั้งแล้วไม่ควรเปลี่ยน · พิกัดกด "ใช้ตำแหน่งนี้" ขณะยืนอยู่ที่สาขา หรือคัดลอกจาก Google Maps · เปิด "จำกัดพื้นที่" แล้วจะเช็คอินได้เฉพาะในรัศมีที่กำหนด</p>
+  <p class="sub">รหัสสาขาใช้ตัวอักษรอังกฤษเล็ก/ตัวเลข/ขีด (เช่น cfw, bkk-01) ตั้งแล้วไม่ควรเปลี่ยน · พิกัดกด "ใช้ตำแหน่งนี้" ขณะยืนอยู่ที่สาขา หรือคัดลอกจาก Google Maps · เปิด "จำกัดพื้นที่" แล้วจะเช็คอินได้เฉพาะในรัศมีที่กำหนด · หัวหน้าและ HR เปลี่ยนรหัสของตัวเองได้ ตารางนี้แสดงรหัสล่าสุดเสมอเมื่อเปิดหน้า</p>
   <div class="scroll"><table class="stack" id="sBr"></table></div>
   <div class="row" style="margin-top:8px"><button id="sBrAdd">+ เพิ่มสาขา</button><button id="sBrHr">สร้างรหัส HR ให้สาขาที่ยังไม่มี</button></div>
   <div class="row" style="margin-top:16px"><button class="pri" id="sBrSave">บันทึกสาขา</button><span class="note" id="sBrMsg"></span></div>
@@ -477,6 +478,21 @@ table.rv{border-collapse:collapse;font-size:13px;color:#0c0c0c;background:#fff;w
   <p class="note" id="rgMsg" role="status"></p>
   <div class="scroll"><table class="stack" id="rgList"></table></div>
   <details id="rgGone" hidden><summary>ลบแล้ว (<span id="rgGoneN">0</span>) · กดเพื่อดูหรือกู้คืน</summary><div class="scroll"><table class="stack" id="rgOld"></table></div></details>
+</dialog>
+
+<dialog id="pwDlg" aria-labelledby="pwT">
+  <h3 id="pwT" style="margin-top:0">เปลี่ยนรหัสเข้าใช้</h3><p class="note" id="pwS"></p>
+  <form id="pwF"><div id="pwForm">
+    <label>รหัสเดิม<input id="pwOld" type="password" autocomplete="current-password" autocapitalize="none" required style="width:100%"></label>
+    <label>รหัสใหม่ (อังกฤษหรือตัวเลข 6-20 ตัว)<span style="display:flex;align-items:center;gap:6px"><b id="pwPre" hidden></b><input id="pwNew" type="password" autocomplete="new-password" autocapitalize="none" maxlength="27" required style="flex:1;min-width:0"></span></label>
+    <label>รหัสใหม่อีกครั้ง<input id="pwNew2" type="password" autocomplete="new-password" autocapitalize="none" maxlength="27" required style="width:100%"></label>
+    <label style="display:flex;flex-direction:row;align-items:center;gap:8px"><input id="pwEye" type="checkbox" style="width:auto">แสดงรหัส</label>
+    <p class="note" style="margin:0">รหัสนี้ใช้ร่วมกันทั้งสาขา เปลี่ยนแล้วเครื่องอื่นต้องใส่รหัสใหม่ · HO ดูรหัสได้ในหน้า Setup</p>
+    <p id="pwM" role="alert" style="margin:0;color:var(--red);min-height:1.5em"></p>
+    <div class="row" style="justify-content:flex-end"><button type="button" id="pwX">ยกเลิก</button><button class="pri" id="pwGo">เปลี่ยนรหัส</button></div>
+  </div></form>
+  <div id="pwOk" hidden><p><b>เปลี่ยนรหัสแล้ว</b> ใช้ได้ทันที</p><p>รหัสใหม่: <b id="pwCode" style="font-size:20px;overflow-wrap:anywhere"></b></p><p class="note">จดไว้และแจ้งคนในสาขาที่ใช้รหัสนี้ร่วมกัน</p>
+    <div class="row" style="justify-content:flex-end"><button type="button" class="pri" id="pwDone">เสร็จสิ้น</button></div></div>
 </dialog>
 
 <dialog id="dlg"><form method="dialog" id="dlgF">
