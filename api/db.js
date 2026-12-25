@@ -2,7 +2,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { normStaff, repairStaff, aliasRows, linkIds, nameKey, rosterGaps } from '../lib/roster.js';
-// สิทธิ์: admin (ACCESS_CODE ใน Vercel = HO) | sup (PIN หัวหน้าสาขา) | kiosk (PIN จุดลงเวลาของสาขา)
+// สิทธิ์: admin (ACCESS_CODE ใน Vercel = HO) | sup (PIN หัวหน้าสาขา หรือรหัส HR สาขา สิทธิ์เท่ากัน) | kiosk (PIN จุดลงเวลาของสาขา)
 const URL_ = (process.env.SUPABASE_URL || '').replace(/\/$/, '');
 const KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
 const CODE = process.env.ACCESS_CODE || '';
@@ -143,7 +143,7 @@ async function history(br, emp, now, s) {
 // กุญแจอ่านอย่างเดียว เก็บที่ g/sheetlog ซึ่งไม่อยู่ใน PATH_RE หน้าเว็บจึงอ่านตรงไม่ได้
 const SHEET_PAGE = 30;
 const same = (a, b) => { const h = x => crypto.createHash('sha256').update(String(x)).digest(); return crypto.timingSafeEqual(h(a), h(b)); };
-const VIA = { qr: 'QR มือถือ', kiosk: 'จุดลงเวลา', sup: 'หัวหน้าสาขา', admin: 'HO', manual: 'แก้ไขด้วยมือ' };
+const VIA = { qr: 'QR มือถือ', kiosk: 'จุดลงเวลา', sup: 'หัวหน้าสาขา', hr: 'HR สาขา', admin: 'HO', manual: 'แก้ไขด้วยมือ' };
 const p2 = n => String(n).padStart(2, '0');
 function sheetRow(emp, r, k, s, prof, len, grace) {
   const code = s ? String(s.d[+k.slice(8) - 1] || '') : '', h = startOf(code), ab = r.abs || {}, st0 = h == null ? null : sStart(k, h);
@@ -180,13 +180,15 @@ async function sheetLog(since) {
   return { docs, next: last ? { t: last.updated_at, p: last.path } : null, more: (rows || []).length === SHEET_PAGE };
 }
 
+// by = ชื่อผู้ทำที่เก็บในบันทึก: HR ใช้สิทธิ์ sup แต่ประวัติต้องแยกจากหัวหน้าได้
 async function auth(code) {
   if (!code) return null;
-  if (code === CODE) return { role: 'admin', branch: null };
+  if (code === CODE) return { role: 'admin', by: 'admin', branch: null };
   const doc = await getDoc('g/branches');
   for (const b of (doc && doc.list) || []) {
-    if (b.supPin && code === b.supPin) return { role: 'sup', branch: b.id };
-    if (b.kioskPin && code === b.kioskPin) return { role: 'kiosk', branch: b.id };
+    if (b.supPin && code === b.supPin) return { role: 'sup', by: 'sup', branch: b.id };
+    if (b.hrPin && code.toUpperCase() === b.hrPin.toUpperCase()) return { role: 'sup', by: 'hr', branch: b.id };
+    if (b.kioskPin && code === b.kioskPin) return { role: 'kiosk', by: 'kiosk', branch: b.id };
   }
   return null;
 }
@@ -282,7 +284,7 @@ export default async function handler(req, res) {
     if (b.op === 'ping') {
       const [br, st] = await Promise.all([getDoc('g/branches'), getDoc('g/settings')]);
       const list = (br && br.list) || [];
-      return res.json({ role: u.role, branch: u.branch, now: Date.now(), settings: st || {},
+      return res.json({ role: u.role, by: u.by, branch: u.branch, now: Date.now(), settings: st || {},
         branches: u.role === 'admin' ? list : list.filter(x => x.id === u.branch).map(publicBranch) });
     }
 
@@ -331,10 +333,10 @@ export default async function handler(req, res) {
         for (const a of Object.keys(alias)) if (ids.has(a)) delete alias[a];
         const at = Math.max(Date.now(), cat + 1);
         const bakPath = `b/${br}/rosterbak/${sub}`, log = rosterLog(cur, cur && !cur.log ? await getDoc(bakPath) : null);
-        log.push(logItem({ at, by: u.role, staff }, b.data.src === 'file' ? 'file' : b.data.src === 'web' ? 'web' : ''));
+        log.push(logItem({ at, by: u.by, staff }, b.data.src === 'file' ? 'file' : b.data.src === 'web' ? 'web' : ''));
         if (log.length > LOG_MAX) log.splice(1, log.length - LOG_MAX); // เก็บครั้งแรกไว้เสมอ
         if (cur) await setDoc(bakPath, cur); // สำเนาฉบับก่อนหน้า 1 ชุด
-        await setDoc(b.path, { month: sub, branch: br, staff, alias, at, by: u.role, log });
+        await setDoc(b.path, { month: sub, branch: br, staff, alias, at, by: u.by, log });
         AL.delete(b.path);
         return res.json({ ok: true, at });
       }
@@ -347,7 +349,7 @@ export default async function handler(req, res) {
       if (!canWrite(u, path)) return res.status(403).json({ error: 'ไม่มีสิทธิ์แก้ไข' });
       const list = ((await getDoc(path)) || {}).list || {};
       if (!Object.hasOwn(list, emp) || !list[emp]) return res.status(404).json({ error: 'ไม่พบคนนี้ในทะเบียน' });
-      await merge(path, { list: { [emp]: b.op === 'person-del' ? { del: Date.now(), delBy: u.role } : { del: null, delBy: null } } });
+      await merge(path, { list: { [emp]: b.op === 'person-del' ? { del: Date.now(), delBy: u.by } : { del: null, delBy: null } } });
       for (const k of AL.keys()) if (k.startsWith(`b/${br}/`)) AL.delete(k);
       return res.json({ ok: true });
     }
@@ -405,7 +407,7 @@ export default async function handler(req, res) {
       if (act !== 'in' && (!cur.in || cur.out)) return res.status(409).json({ error: cur.out ? 'เช็คเอาท์ไปแล้ว' : 'ยังไม่ได้เช็คอิน' });
       if (act === 'bs' && cur.bs) return res.status(409).json({ error: 'พักไปแล้ว' });
       if (act === 'be' && (!cur.bs || cur.be)) return res.status(409).json({ error: cur.be ? 'กลับจากพักแล้ว' : 'ยังไม่ได้กดพัก' });
-      const rec = act === 'in' ? { in: t, via: u.role, gin: geo } : act === 'out' ? { out: t, gout: geo, ...(cur.bs && !cur.be ? { be: t } : {}) } : { [act]: t };
+      const rec = act === 'in' ? { in: t, via: u.by, gin: geo } : act === 'out' ? { out: t, gout: geo, ...(cur.bs && !cur.be ? { be: t } : {}) } : { [act]: t };
       await merge(path, { date: k, m: k.slice(0, 7), branch: br, rows: { [emp]: rec } });
       return res.json({ ok: true, t });
     }
