@@ -438,6 +438,9 @@ table.rv{border-collapse:collapse;font-size:13px;color:#0c0c0c;background:#fff;w
   <div class="scroll"><table class="stack" id="rSum"></table></div>
   <h2>รายละเอียดรายวัน</h2><p class="sub" id="rDetSub"></p>
   <div class="scroll"><table class="stack" id="rDet"></table></div>
+  <section id="uBox"><h2>สถานะอัปโหลดตารางกะ</h2><p class="sub" id="uSub" role="status"></p>
+  <div class="row" style="margin-bottom:12px"><label style="flex:0 1 220px">เดือนของตารางกะ<input type="month" id="uMon"></label><button type="button" id="uLoad">รีเฟรช</button></div>
+  <div class="scroll"><table class="stack" id="uT"></table></div></section>
   <p class="note" style="margin-top:12px">สถานะ: ปกติ = เข้าไม่เกินเวลาอนุโลม · สาย = เกินเวลาอนุโลม · สลับกะ = เข้างานห่างจากเวลากะในตารางเกิน 3 ชม. หรือหัวหน้าเลือกเหตุผล "สลับกะ" · นอกตาราง = เข้างานวันที่ไม่มีกะ · ลืมออกงาน = มีเวลาเข้าแต่ไม่มีเวลาออก · ขาดงาน / ลา ตามเหตุผลที่หัวหน้าเลือก หรือรหัส V/S ในตารางกะ</p>
 </main>
 
@@ -1194,7 +1197,7 @@ $('impBtn').onclick=async()=>{const m=$('impMon').value,b=$('impBr').value||S.br
     const j=await call({op:'get',path:P.roster(b,m)}),old=j.exists&&Array.isArray(j.data.staff)?normStaff(j.data.staff,m):null,mine=E.dirty&&E.b===b&&E.m===m;
     if(old||mine){const d=old&&diffRoster(old,list);
       if(!confirm((old?brName(b)+' มีตารางกะ '+monLabel(m)+' อยู่แล้ว '+old.length+' คน'+(j.data.at?' (บันทึกล่าสุด '+shortDate(key(new Date(+j.data.at)))+' เวลา '+hm(+j.data.at)+' น.)':'')+'\n\nไฟล์ใหม่จะแทนที่ทั้งเดือน ไม่เพิ่มซ้ำ\n• กะเปลี่ยน '+d.chg+' คน\n• เพิ่มใหม่ '+d.add+' คน\n• ไม่มีในไฟล์ใหม่ (จะถูกเอาออก) '+d.del+' คน':'')+(mine?'\n\nหน้าตารางกะมีการแก้ไขที่ยังไม่ได้บันทึก ส่วนนั้นจะถูกทิ้ง':'')+'\n\nบันทึกแทนที่หรือไม่?')){$('impMsg').textContent='ยังไม่ได้บันทึก';$('impBtn').disabled=false;return}}
-    const r=await call({op:'set',path:P.roster(b,m),data:{month:m,branch:b,staff:list,by:S.role},base:j.exists?+j.data.at||0:0});
+    const r=await call({op:'set',path:P.roster(b,m),data:{month:m,branch:b,staff:list,by:S.role,src:'file'},base:j.exists?+j.data.at||0:0});
     putRoster(b,m,{staff:list,at:r.at});E.all=null;if(E.b===b&&E.m===m){eSetDirty(false);E.m=''}
     $('impMsg').textContent='✓ บันทึกตารางกะ '+monLabel(m)+' ของ '+brName(b)+' แล้ว '+list.length+' คน';$('impTxt').value='';$('impFile').value='';IMP.rows=IMP.raw=null;$('impPrev').textContent='';$('impTbl').innerHTML=''}
   catch(e){$('impMsg').textContent='บันทึกไม่สำเร็จ: '+(e.code==='stale'?'มีคนบันทึกตารางเดือนนี้พร้อมกัน กดบันทึกอีกครั้งเพื่อตรวจใหม่':e.message)}
@@ -1222,6 +1225,24 @@ function initReport(){
   $('rPos').innerHTML='<option value="">ทุกตำแหน่ง</option>'+POS().map(p=>`<option>${esc(p)}</option>`).join('');
   if($('rSt').options.length<2)$('rSt').innerHTML='<option value="">ทุกสถานะ</option>'+RST.map(([k,n])=>`<option value="${k}">${n}</option>`).join('');
   if(S.role!=='admin')$('rBr').value=S.branch;
+  if(!$('uMon').value)$('uMon').value=nextMon();
+  loadUploads();
+}
+/* which branches already have the roster of a month (default: next month), and when it was uploaded */
+let uTk=0;
+const upTime=t=>{if(!t)return 'ไม่ทราบเวลา';const d=new Date(t);return TH_DAYS[d.getDay()]+' '+d.getDate()+' '+monLabel(key(d).slice(0,7))+' เวลา '+hm(t)+' น.'};
+const upBy=x=>[whoRole(x.by),x.src==='file'?'ไฟล์ Excel':x.src==='web'?'แก้ในหน้าตารางกะ':''].filter(Boolean).join(' · ')||'-';
+async function loadUploads(){
+  const m=$('uMon').value,tk=++uTk;if(!m)return;
+  $('uSub').textContent='กำลังโหลด…';$('uT').innerHTML='';
+  let j;try{j=await call({op:'rosterlog',month:m})}catch(e){if(tk===uTk)$('uSub').textContent='โหลดไม่สำเร็จ: '+e.message;return}
+  if(tk!==uTk)return;
+  const L=(S.role==='admin'?S.branches:S.branches.filter(b=>b.id===S.branch)).map(b=>({n:b.name||b.id,log:j.branches[b.id]||[]})),no=L.filter(x=>!x.log.length);
+  $('uSub').textContent='ตารางกะเดือน '+monLabel(m)+' · อัปโหลดแล้ว '+(L.length-no.length)+' จาก '+L.length+' สาขา'+(no.length?' · ยังไม่อัปโหลด: '+no.map(x=>x.n).join(', '):' · ครบทุกสาขา');
+  $('uT').innerHTML='<thead><tr><th>สาขา</th><th>สถานะ</th><th>อัปโหลดครั้งแรก</th><th>บันทึกล่าสุด</th><th>โดย</th><th class="n">พนักงาน (คน)</th><th>ประวัติ</th></tr></thead><tbody>'+L.map(({n,log})=>{
+    if(!log.length)return `<tr><td><b>${esc(n)}</b></td><td><span class="tag abs">ยังไม่อัปโหลด</span></td><td>-</td><td>-</td><td>-</td><td class="n">-</td><td>-</td></tr>`;
+    const a=log[0],z=log[log.length-1];
+    return `<tr><td><b>${esc(n)}</b></td><td><span class="tag ok">อัปโหลดแล้ว</span></td><td>${a.p?'<span class="note">ไม่มีบันทึก</span>':esc(upTime(a.at))}</td><td>${esc(upTime(z.at))}</td><td>${esc(upBy(z))}</td><td class="n">${z.n}</td><td>${log.length>1?`<details style="border:0;padding:0;margin:0;background:none"><summary>${log.length} ครั้ง</summary>${log.slice().reverse().map(x=>`<div class="note">${esc(upTime(x.at)+' · '+upBy(x)+' · '+x.n+' คน')}</div>`).join('')}</details>`:'1 ครั้ง'}</td></tr>`}).join('')+'</tbody>';
 }
 function repStatus(o,now){
   const r=o.r||{};
@@ -1282,7 +1303,7 @@ async function exportReport(){
   const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(det),'รายวัน');XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(sum),'สรุปรายคน');
   XLSX.writeFile(wb,'report_'+(R.scope==='*'?'all':R.scope)+'_'+R.f+'_'+R.t+'.xlsx');
 }
-$('rLoad').onclick=loadReport;$('rXlsx').onclick=exportReport;$('rPos').onchange=renderReport;$('rSt').onchange=renderReport;
+$('uLoad').onclick=loadUploads;$('uMon').addEventListener('change',loadUploads);$('rLoad').onclick=loadReport;$('rXlsx').onclick=exportReport;$('rPos').onchange=renderReport;$('rSt').onchange=renderReport;
 
 
 /* ---------- พยากรณ์อากาศ (Open-Meteo, ฟรี ไม่ต้องใช้คีย์) ตามพิกัดสาขา ---------- */
@@ -1520,7 +1541,7 @@ $('eSave').onclick=async()=>{const list=eClean();if(!list.length)return $('eMsg'
   const W=rosterCheck(norm).filter(w=>!/ไม่มีรหัส/.test(w));
   if(W.length&&!confirm('พบสิ่งที่ควรตรวจ:\n'+W.join('\n')+'\n\nบันทึกต่อหรือไม่?'))return;
   const b=E.b,m=E.m;$('eMsg').textContent='กำลังบันทึก…';$('eSave').disabled=true;
-  try{const res=await call({op:'set',path:P.roster(b,m),data:{month:m,branch:b,staff:norm,by:S.role},base:E.at||0});putRoster(b,m,{staff:norm,at:res.at});E.at=res.at;E.fix='';
+  try{const res=await call({op:'set',path:P.roster(b,m),data:{month:m,branch:b,staff:norm,by:S.role,src:'web'},base:E.at||0});putRoster(b,m,{staff:norm,at:res.at});E.at=res.at;E.fix='';
     E.src='✓ ตารางที่บันทึกในระบบ';E.all=null;eSetDirty(false);$('eMsg').textContent='✓ บันทึกตารางกะ '+E.m+' ของ '+brName(E.b)+' แล้ว '+norm.length+' คน';renderView();rosterInfo();renderLive()}
   catch(e){if(e.code==='stale'){const t='ตารางเดือนนี้ถูกบันทึกหรืออัปโหลดใหม่จาก'+(whoRole(e.info.by)||'เครื่องอื่น')+(e.info.at?' เวลา '+hm(e.info.at)+' น.':'')+' หลังจากที่คุณเปิดหน้านี้';
       if(confirm(t+'\n\nกด OK = เปิดตารางล่าสุด (สิ่งที่แก้ค้างไว้จะหาย)\nกด Cancel = อยู่หน้านี้ต่อ')){eSetDirty(false);$('eSave').disabled=false;return eOpen(true)}
