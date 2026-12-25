@@ -301,7 +301,7 @@ table.rv{border-collapse:collapse;font-size:13px;color:#0c0c0c;background:#fff;w
 <div id="banner"></div>
 <div id="gate" hidden style="position:fixed;inset:0;background:var(--bg);z-index:50;display:grid;place-items:center;padding:16px">
   <form id="gateF" style="max-width:360px;width:100%;display:flex;flex-direction:column;gap:12px">
-    <h2 style="margin:0">ลงเวลาตามกะ</h2><p class="sub" style="margin:0">HO ใช้รหัสเข้าใช้หลัก · สาขาใช้ PIN หัวหน้าสาขา หรือ PIN จุดลงเวลา</p>
+    <h2 style="margin:0">ลงเวลาตามกะ</h2><p class="sub" style="margin:0">HO ใช้รหัสเข้าใช้หลัก · สาขาใช้ PIN หัวหน้าสาขา รหัส HR สาขา หรือ PIN จุดลงเวลา</p>
     <input id="gateC" type="password" autocomplete="current-password" placeholder="รหัสเข้าใช้ / PIN" required>
     <button class="pri">เข้าใช้งาน</button><p class="note" id="gateM"></p>
   </form>
@@ -462,7 +462,7 @@ table.rv{border-collapse:collapse;font-size:13px;color:#0c0c0c;background:#fff;w
   <h2>สาขา</h2>
   <p class="sub">รหัสสาขาใช้ตัวอักษรอังกฤษเล็ก/ตัวเลข/ขีด (เช่น cfw, bkk-01) ตั้งแล้วไม่ควรเปลี่ยน · พิกัดกด "ใช้ตำแหน่งนี้" ขณะยืนอยู่ที่สาขา หรือคัดลอกจาก Google Maps · เปิด "จำกัดพื้นที่" แล้วจะเช็คอินได้เฉพาะในรัศมีที่กำหนด</p>
   <div class="scroll"><table class="stack" id="sBr"></table></div>
-  <div class="row" style="margin-top:8px"><button id="sBrAdd">+ เพิ่มสาขา</button></div>
+  <div class="row" style="margin-top:8px"><button id="sBrAdd">+ เพิ่มสาขา</button><button id="sBrHr">สร้างรหัส HR ให้สาขาที่ยังไม่มี</button></div>
   <div class="row" style="margin-top:16px"><button class="pri" id="sBrSave">บันทึกสาขา</button><span class="note" id="sBrMsg"></span></div>
 
   <h2>บันทึก log ลง Google Sheet</h2>

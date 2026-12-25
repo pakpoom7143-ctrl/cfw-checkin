@@ -411,7 +411,13 @@ function renderSetup(){
   brRows(S.branches.length?S.branches:[{id:'cfw',name:'Fulfilment CFW',radius:200,geo:false}]);
 }
 function posRows(L){$('sPos').innerHTML='<thead><tr><th>ชื่อกลุ่ม</th><th>คำที่ใช้จับคู่ (คั่นด้วย ,)</th><th></th></tr></thead><tbody>'+L.map(p=>`<tr><td><input data-k="name" value="${esc(p.name)}"></td><td><input data-k="kw" value="${esc(p.kw)}"></td><td><button data-del>ลบ</button></td></tr>`).join('')+'</tbody>'}
-function brRows(L){$('sBr').innerHTML='<thead><tr><th>รหัสสาขา</th><th>ชื่อสาขา</th><th>Latitude</th><th>Longitude</th><th>รัศมี (ม.)</th><th>จำกัดพื้นที่</th><th>PIN หัวหน้าสาขา</th><th>PIN จุดลงเวลา</th><th></th></tr></thead><tbody>'+L.map(b=>`<tr><td><input data-k="id" value="${esc(b.id)}" placeholder="bkk-01"></td><td><input data-k="name" value="${esc(b.name)}"></td><td><input data-k="lat" inputmode="decimal" value="${esc(b.lat??'')}"></td><td><input data-k="lng" inputmode="decimal" value="${esc(b.lng??'')}"></td><td><input data-k="radius" type="number" value="${esc(b.radius??200)}"></td><td><input data-k="geo" type="checkbox" ${b.geo?'checked':''}></td><td><input data-k="supPin" value="${esc(b.supPin||'')}" placeholder="6 ตัวขึ้นไป"></td><td><input data-k="kioskPin" value="${esc(b.kioskPin||'')}" placeholder="6 ตัวขึ้นไป"></td><td><button data-here>ใช้ตำแหน่งนี้</button> <button data-del>ลบ</button></td></tr>`).join('')+'</tbody>'}
+function brRows(L){$('sBr').innerHTML='<thead><tr><th>รหัสสาขา</th><th>ชื่อสาขา</th><th>Latitude</th><th>Longitude</th><th>รัศมี (ม.)</th><th>จำกัดพื้นที่</th><th>PIN หัวหน้าสาขา</th><th>รหัส HR สาขา</th><th>PIN จุดลงเวลา</th><th></th></tr></thead><tbody>'+L.map(b=>`<tr><td><input data-k="id" value="${esc(b.id)}" placeholder="bkk-01"></td><td><input data-k="name" value="${esc(b.name)}"></td><td><input data-k="lat" inputmode="decimal" value="${esc(b.lat??'')}"></td><td><input data-k="lng" inputmode="decimal" value="${esc(b.lng??'')}"></td><td><input data-k="radius" type="number" value="${esc(b.radius??200)}"></td><td><input data-k="geo" type="checkbox" ${b.geo?'checked':''}></td><td><input data-k="supPin" value="${esc(b.supPin||'')}" placeholder="6 ตัวขึ้นไป"></td><td><input data-k="hrPin" value="${esc(b.hrPin||'')}" placeholder="HRM001-XXXXXX" autocapitalize="characters" style="min-width:150px"></td><td><input data-k="kioskPin" value="${esc(b.kioskPin||'')}" placeholder="6 ตัวขึ้นไป"></td><td><button data-here>ใช้ตำแหน่งนี้</button> <button data-del>ลบ</button></td></tr>`).join('')+'</tbody>'}
+// รหัส HR = HRM + เลขลำดับสาขา 3 หลัก + ส่วนสุ่ม (ไม่ใช้ตัวที่อ่านสับสน 0/O 1/I/L) เลขลำดับอย่างเดียวเดาได้ จึงใช้เป็นรหัสเข้าไม่ได้
+const HR_RE=/^HRM\d{3}-[A-Z0-9]{6,}$/;
+function hrCode(n){const A='23456789ABCDEFGHJKMNPQRSTUVWXYZ';let s='';while(s.length<6)for(const x of crypto.getRandomValues(new Uint8Array(12)))if(x<248&&s.length<6)s+=A[x%31];return 'HRM'+String(n).padStart(3,'0')+'-'+s}
+function fillHr(){const L=readRows($('sBr')),used=new Set(L.map(b=>+(/^HRM(\d{3})/i.exec(b.hrPin)||[])[1]||0));let n=0;
+  L.forEach((b,i)=>{if(b.hrPin||!(b.id||b.name))return;let k=i+1;while(used.has(k))k++;used.add(k);b.hrPin=hrCode(k);n++});
+  brRows(L);$('sBrMsg').textContent=n?'สร้างรหัส HR ใหม่ '+n+' สาขา กด "บันทึกสาขา" เพื่อเริ่มใช้งาน':'ทุกสาขามีรหัส HR แล้ว ถ้าต้องการเปลี่ยน ให้ลบรหัสในช่องก่อนแล้วกดอีกครั้ง'}
 const readRows=tb=>[...tb.querySelectorAll('tbody tr')].map(tr=>{const o={};for(const i of tr.querySelectorAll('input[data-k]'))o[i.dataset.k]=i.type==='checkbox'?i.checked:i.value.trim();return o});
 async function saveSettings(){
   const groups=[...$('sGroups').querySelectorAll('tbody tr')].map(tr=>({id:tr.dataset.id,name:tr.querySelector('[data-k=name]').value.trim(),from:+tr.querySelector('[data-k=from]').value,to:+tr.querySelector('[data-k=to]').value}));
@@ -424,7 +430,8 @@ async function saveBranches(){
   for(const b of L){b.id=b.id.toLowerCase();if(!/^[a-z0-9-]{1,24}$/.test(b.id))return $('sBrMsg').textContent='รหัสสาขา "'+b.id+'" ใช้ได้เฉพาะ a-z 0-9 และ -';if(seen.has(b.id))return $('sBrMsg').textContent='รหัสสาขาซ้ำ: '+b.id;seen.add(b.id);
     b.lat=b.lat===''?null:+b.lat;b.lng=b.lng===''?null:+b.lng;b.radius=+b.radius||200;
     if(b.geo&&(b.lat==null||b.lng==null||isNaN(b.lat)||isNaN(b.lng)))return $('sBrMsg').textContent='สาขา '+b.id+' เปิดจำกัดพื้นที่แต่ยังไม่ใส่พิกัด';
-    for(const p of [b.supPin,b.kioskPin]){if(!p)continue;if(p.length<6)return $('sBrMsg').textContent='PIN ของสาขา '+b.id+' ต้องยาว 6 ตัวขึ้นไป';if(pins.has(p))return $('sBrMsg').textContent='PIN ซ้ำกัน ('+b.id+') ทุก PIN ต้องไม่ซ้ำกัน';pins.add(p)}}
+    b.hrPin=(b.hrPin||'').toUpperCase();if(b.hrPin&&!HR_RE.test(b.hrPin))return $('sBrMsg').textContent='รหัส HR ของสาขา '+b.id+' ต้องเป็นแบบ HRM001-XXXXXX (ตัวอักษรอังกฤษ/ตัวเลขต่อท้าย 6 ตัวขึ้นไป)';
+    for(const p of [b.supPin,b.hrPin,b.kioskPin]){if(!p)continue;if(p.length<6)return $('sBrMsg').textContent='PIN ของสาขา '+b.id+' ต้องยาว 6 ตัวขึ้นไป';if(pins.has(p))return $('sBrMsg').textContent='PIN ซ้ำกัน ('+b.id+') ทุก PIN ต้องไม่ซ้ำกัน';pins.add(p)}}
   try{await call({op:'set',path:'g/branches',data:{list:L}});S.branches=L;fillBrSel();$('sBrMsg').textContent='บันทึกแล้ว '+L.length+' สาขา'}catch(e){$('sBrMsg').textContent='บันทึกไม่สำเร็จ: '+e.message}
 }
 
@@ -563,7 +570,7 @@ drop.addEventListener('drop',e=>readFile(e.dataTransfer.files[0]));
 function fillIds(list,known){const M=new Map(),used=new Set(list.map(s=>s.id));for(const s of known){const n=nameKey(s.name);if(n&&!String(s.id).startsWith('X-'))M.set(n,M.has(n)&&M.get(n)!==s.id?null:s.id)}
   return list.map(s=>{const id=String(s.id).startsWith('X-')&&M.get(nameKey(s.name));if(!id||used.has(id))return s;used.add(id);return {...s,id}})}
 function diffRoster(a,b){const A=new Map(a.map(s=>[s.id,s])),B=new Set(b.map(s=>s.id));let add=0,chg=0;for(const s of b){const o=A.get(s.id);if(!o)add++;else if(s.d.some((c,i)=>c!==(o.d[i]||'')))chg++}return {add,chg,del:a.filter(s=>!B.has(s.id)).length}}
-const whoRole=r=>r==='admin'?'HO':r==='sup'?'หัวหน้าสาขา':'';
+const whoRole=r=>r==='admin'?'HO':r==='sup'?'หัวหน้าสาขา':r==='hr'?'HR สาขา':'';
 $('impBtn').onclick=async()=>{const m=$('impMon').value,b=$('impBr').value||S.branch;let list=IMP.rows||[];
   if(!m){$('impMsg').textContent='เลือกเดือนก่อน';return}if(!list.length){$('impMsg').textContent='ยังไม่มีข้อมูล ลากไฟล์มาวางก่อน';return}
   $('impBtn').disabled=true;$('impMsg').textContent='กำลังตรวจกับตารางที่มีอยู่…';
@@ -580,7 +587,7 @@ $('impBtn').onclick=async()=>{const m=$('impMon').value,b=$('impBr').value||S.br
 $('brSel').addEventListener('change',()=>setBranch($('brSel').value));
 $('mLoad').onclick=loadMonitor;$('mDay').addEventListener('change',loadMonitor);$('mBr').addEventListener('change',loadMonitor);
 $('mBranches').addEventListener('click',e=>{const a=e.target.closest('[data-br]');if(a)setBranch(a.dataset.br)});
-$('sSave').onclick=saveSettings;$('sBrSave').onclick=saveBranches;
+$('sSave').onclick=saveSettings;$('sBrSave').onclick=saveBranches;$('sBrHr').onclick=fillHr;
 $('sPosAdd').onclick=()=>{const L=readRows($('sPos'));L.push({name:'',kw:''});posRows(L)};
 $('sPos').addEventListener('click',e=>{if(e.target.closest('[data-del]')){e.target.closest('tr').remove()}});
 $('sBrAdd').onclick=()=>{const L=readRows($('sBr'));L.push({id:'',name:'',radius:200,geo:true});brRows(L)};
@@ -823,7 +830,7 @@ async function login(code){
   $('gate').hidden=true;S.role=j.role;S.cfg={...DEF,...(j.settings||{})};S.branches=j.branches||[];applyCfg();
   let b=j.branch;if(!b){try{b=localStorage.getItem('cfw-branch')}catch(e){}if(!S.branches.find(x=>x.id===b))b=(S.branches[0]||{}).id||'cfw'}
   if(!S.branches.length)S.branches=[{id:b,name:b==='cfw'?'Fulfilment CFW':b}];
-  $('mode').textContent=j.role==='admin'?'HO (ทุกสาขา)':(j.role==='sup'?'หัวหน้าสาขา':'จุดลงเวลา')+' · '+brName(b);
+  $('mode').textContent=j.role==='admin'?'HO (ทุกสาขา)':(whoRole(j.by||j.role)||'จุดลงเวลา')+' · '+brName(b);
   if(j.role==='admin'&&!(j.branches||[]).length)banner('ยังไม่ได้ตั้งค่าสาขา ไปที่ Setup เพื่อเพิ่มสาขา พิกัด และ PIN');
   fillBrSel();setBranch(b);route();
 }
