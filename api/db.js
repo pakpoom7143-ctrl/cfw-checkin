@@ -1,7 +1,7 @@
 // API กลางระหว่างหน้าเว็บกับ Supabase
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import { normStaff, repairStaff, aliasRows, linkIds, nameKey } from '../lib/roster.js';
+import { normStaff, repairStaff, aliasRows, linkIds, nameKey, rosterGaps } from '../lib/roster.js';
 // สิทธิ์: admin (ACCESS_CODE ใน Vercel = HO) | sup (PIN หัวหน้าสาขา) | kiosk (PIN จุดลงเวลาของสาขา)
 const URL_ = (process.env.SUPABASE_URL || '').replace(/\/$/, '');
 const KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
@@ -355,11 +355,17 @@ export default async function handler(req, res) {
       const m = String(b.month || '');
       if (!/^\d{4}-\d{2}$/.test(m)) return res.status(400).json({ error: 'bad request' });
       if (u.role !== 'admin' && u.role !== 'sup') return res.status(403).json({ error: 'ไม่มีสิทธิ์' });
-      const get = async kind => Object.fromEntries((await sb(`kv?select=path,data&path=like.b/${u.role === 'admin' ? '*' : u.branch}/${kind}/${m}`) || []).map(r => [r.path.split('/')[1], r.data]));
-      const [cur, bak] = await Promise.all([get('roster'), get('rosterbak')]);
-      const branches = {};
-      for (const [br, d] of Object.entries(cur)) if (d && Array.isArray(d.staff) && d.staff.length) branches[br] = rosterLog(d, bak[br]);
-      return res.json({ month: m, branches });
+      const get = async (kind, mm) => Object.fromEntries((await sb(`kv?select=path,data&path=like.b/${u.role === 'admin' ? '*' : u.branch}/${kind}/${mm}`) || []).map(r => [r.path.split('/')[1], r.data]));
+      const pm = addK(m + '-01', -1).slice(0, 7);
+      const [cur, bak, prv] = await Promise.all([get('roster', m), get('rosterbak', m), get('roster', pm)]);
+      const branches = {}, checks = {}, norm = (d, mm) => d && Array.isArray(d.staff) && d.staff.length ? normStaff(d.staff, mm) : null;
+      for (const [br, d] of Object.entries(cur)) {
+        const list = norm(d, m); if (!list) continue;
+        branches[br] = rosterLog(d, bak[br]);
+        const prev = norm(prv[br], pm) || (br === 'cfw' && pm === '2026-12' && Array.isArray(DEF_ROSTER) ? normStaff(DEF_ROSTER, pm) : null);
+        checks[br] = rosterGaps(list, prev, m, pm, +d.at ? bkKey(+d.at) : '9999');
+      }
+      return res.json({ month: m, branches, checks });
     }
     if (b.op === 'list') {
       const kind = b.kind, br = b.branch === '*' ? '*' : String(b.branch || '');
