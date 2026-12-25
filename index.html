@@ -440,7 +440,8 @@ table.rv{border-collapse:collapse;font-size:13px;color:#0c0c0c;background:#fff;w
   <div class="scroll"><table class="stack" id="rDet"></table></div>
   <section id="uBox"><h2>สถานะอัปโหลดตารางกะ</h2><p class="sub" id="uSub" role="status"></p>
   <div class="row" style="margin-bottom:12px"><label style="flex:0 1 220px">เดือนของตารางกะ<input type="month" id="uMon"></label><button type="button" id="uLoad">รีเฟรช</button></div>
-  <div class="scroll"><table class="stack" id="uT"></table></div></section>
+  <div class="scroll"><table class="stack" id="uT"></table></div>
+  <p class="note" style="margin-top:8px">เรียบร้อย = ทุกคนมีรหัสกะครบทุกวันของเดือน (วันหยุดและวันลาต้องใส่รหัสด้วย) · พนักงานใหม่ที่ไม่มีวันทำงานในตารางก่อนวันที่อัปโหลด รวมถึงตารางเดือนก่อนหน้า ถือว่าครบ</p></section>
   <p class="note" style="margin-top:12px">สถานะ: ปกติ = เข้าไม่เกินเวลาอนุโลม · สาย = เกินเวลาอนุโลม · สลับกะ = เข้างานห่างจากเวลากะในตารางเกิน 3 ชม. หรือหัวหน้าเลือกเหตุผล "สลับกะ" · นอกตาราง = เข้างานวันที่ไม่มีกะ · ลืมออกงาน = มีเวลาเข้าแต่ไม่มีเวลาออก · ขาดงาน / ลา ตามเหตุผลที่หัวหน้าเลือก หรือรหัส V/S ในตารางกะ</p>
 </main>
 
@@ -624,6 +625,22 @@ function rosterErrors(list){const E=[],n=list.length||1,ids=new Map();for(const 
   if(list.filter(s=>/^[\d\s.-]+$/.test(s.name||'')&&s.name).length>n*.2)E.push('ช่องชื่อ-สกุลเป็นตัวเลข คอลัมน์ในไฟล์เลื่อน');
   if(list.filter(s=>(s.d||[]).some(isPhone)).length>n*.2)E.push('พบเบอร์โทรในช่องวันที่ คอลัมน์ในไฟล์เลื่อน');
   return E}
+
+/* ---------- ตารางครบทุกคนทุกวันหรือไม่ ---------- */
+// list/prev = ตารางเดือน m และเดือนก่อนหน้า (null = ไม่มีในระบบ) ที่ผ่าน normStaff แล้ว · up = วันที่อัปโหลด yyyy-mm-dd
+// พนักงานใหม่ = ไม่มีวันทำงานในตารางก่อนวันอัปโหลด (ดูเดือนก่อนด้วย เพราะตารางเดือนหน้าอัปโหลดล่วงหน้า) ถือว่าครบ
+// คนที่ไม่เคยอยู่ในเดือนก่อนแต่มีวันทำงานแล้ว: ช่องว่างก่อนวันแรกคือยังไม่เริ่มงาน ช่องว่างหลังจากนั้นนับว่าขาด
+function rosterGaps(list,prev,m,pm,up){
+  const nd=monInfo(m).nd,isWork=c=>/^(\**W?\d{1,2}|W)$/.test(c||''),before=(s,mm)=>s.d.some((c,i)=>isWork(c)&&mm+'-'+String(i+1).padStart(2,'0')<up);
+  const old=new Set();for(const s of prev||[])if(before(s,pm)){old.add(s.id);if(nameKey(s.name))old.add('n:'+nameKey(s.name))}
+  const miss=[],fresh=[];
+  for(const s of list){const d=s.d.slice(0,nd),who=s.nick||s.name||s.id;let gap=d.flatMap((c,i)=>c?[]:[i+1]);if(!gap.length)continue;
+    if(!old.has(s.id)&&!old.has('n:'+nameKey(s.name))){
+      if(!before(s,m)&&(prev||up>m+'-01'))gap=[];
+      else{const f=d.findIndex(Boolean);if(f>=0)gap=gap.filter(x=>x>f)}
+      if(!gap.length){fresh.push(who);continue}}
+    miss.push({who,days:gap})}
+  return {miss,fresh}}
 
 const $=id=>document.getElementById(id);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -1232,17 +1249,21 @@ function initReport(){
 let uTk=0;
 const upTime=t=>{if(!t)return 'ไม่ทราบเวลา';const d=new Date(t);return TH_DAYS[d.getDay()]+' '+d.getDate()+' '+monLabel(key(d).slice(0,7))+' เวลา '+hm(t)+' น.'};
 const upBy=x=>[whoRole(x.by),x.src==='file'?'ไฟล์ Excel':x.src==='web'?'แก้ในหน้าตารางกะ':''].filter(Boolean).join(' · ')||'-';
+const dayRuns=a=>{const o=[];for(const d of a){const l=o[o.length-1];if(l&&l[1]===d-1)l[1]=d;else o.push([d,d])}return o.map(([x,y])=>x===y?x:x+'–'+y).join(', ')};
+function upCheck(c){if(!c)return '-';const nw=c.fresh.length?`<div class="note">พนักงานใหม่ ไม่นับ: ${esc(c.fresh.join(', '))}</div>`:'';
+  if(!c.miss.length)return '<span class="tag ok">เรียบร้อย</span>'+nw;
+  return `<span class="tag miss">ไม่ครบ ${c.miss.length} คน</span><details style="border:0;padding:0;margin:4px 0 0;background:none"><summary>ดูรายชื่อ</summary>${c.miss.map(x=>`<div class="note"><b>${esc(x.who)}</b> ว่างวันที่ ${dayRuns(x.days)}</div>`).join('')}</details>`+nw}
 async function loadUploads(){
   const m=$('uMon').value,tk=++uTk;if(!m)return;
   $('uSub').textContent='กำลังโหลด…';$('uT').innerHTML='';
   let j;try{j=await call({op:'rosterlog',month:m})}catch(e){if(tk===uTk)$('uSub').textContent='โหลดไม่สำเร็จ: '+e.message;return}
   if(tk!==uTk)return;
-  const L=(S.role==='admin'?S.branches:S.branches.filter(b=>b.id===S.branch)).map(b=>({n:b.name||b.id,log:j.branches[b.id]||[]})),no=L.filter(x=>!x.log.length);
-  $('uSub').textContent='ตารางกะเดือน '+monLabel(m)+' · อัปโหลดแล้ว '+(L.length-no.length)+' จาก '+L.length+' สาขา'+(no.length?' · ยังไม่อัปโหลด: '+no.map(x=>x.n).join(', '):' · ครบทุกสาขา');
-  $('uT').innerHTML='<thead><tr><th>สาขา</th><th>สถานะ</th><th>อัปโหลดครั้งแรก</th><th>บันทึกล่าสุด</th><th>โดย</th><th class="n">พนักงาน (คน)</th><th>ประวัติ</th></tr></thead><tbody>'+L.map(({n,log})=>{
-    if(!log.length)return `<tr><td><b>${esc(n)}</b></td><td><span class="tag abs">ยังไม่อัปโหลด</span></td><td>-</td><td>-</td><td>-</td><td class="n">-</td><td>-</td></tr>`;
+  const L=(S.role==='admin'?S.branches:S.branches.filter(b=>b.id===S.branch)).map(b=>({n:b.name||b.id,log:j.branches[b.id]||[],ck:(j.checks||{})[b.id]})),bad=L.filter(x=>x.ck&&x.ck.miss.length).length,up=L.filter(x=>x.log.length).length,no=L.filter(x=>!x.log.length);
+  $('uSub').textContent='ตารางกะเดือน '+monLabel(m)+' · อัปโหลดแล้ว '+(L.length-no.length)+' จาก '+L.length+' สาขา'+(up?' · เรียบร้อย '+(up-bad)+' · ไม่ครบ '+bad:'')+(no.length?' · ยังไม่อัปโหลด: '+no.map(x=>x.n).join(', '):' · ครบทุกสาขา');
+  $('uT').innerHTML='<thead><tr><th>สาขา</th><th>สถานะ</th><th>กะครบทุกคนทุกวัน</th><th>อัปโหลดครั้งแรก</th><th>บันทึกล่าสุด</th><th>โดย</th><th class="n">พนักงาน (คน)</th><th>ประวัติ</th></tr></thead><tbody>'+L.map(({n,log,ck})=>{
+    if(!log.length)return `<tr><td><b>${esc(n)}</b></td><td><span class="tag abs">ยังไม่อัปโหลด</span></td><td>-</td><td>-</td><td>-</td><td>-</td><td class="n">-</td><td>-</td></tr>`;
     const a=log[0],z=log[log.length-1];
-    return `<tr><td><b>${esc(n)}</b></td><td><span class="tag ok">อัปโหลดแล้ว</span></td><td>${a.p?'<span class="note">ไม่มีบันทึก</span>':esc(upTime(a.at))}</td><td>${esc(upTime(z.at))}</td><td>${esc(upBy(z))}</td><td class="n">${z.n}</td><td>${log.length>1?`<details style="border:0;padding:0;margin:0;background:none"><summary>${log.length} ครั้ง</summary>${log.slice().reverse().map(x=>`<div class="note">${esc(upTime(x.at)+' · '+upBy(x)+' · '+x.n+' คน')}</div>`).join('')}</details>`:'1 ครั้ง'}</td></tr>`}).join('')+'</tbody>';
+    return `<tr><td><b>${esc(n)}</b></td><td><span class="tag ok">อัปโหลดแล้ว</span></td><td>${upCheck(ck)}</td><td>${a.p?'<span class="note">ไม่มีบันทึก</span>':esc(upTime(a.at))}</td><td>${esc(upTime(z.at))}</td><td>${esc(upBy(z))}</td><td class="n">${z.n}</td><td>${log.length>1?`<details style="border:0;padding:0;margin:0;background:none"><summary>${log.length} ครั้ง</summary>${log.slice().reverse().map(x=>`<div class="note">${esc(upTime(x.at)+' · '+upBy(x)+' · '+x.n+' คน')}</div>`).join('')}</details>`:'1 ครั้ง'}</td></tr>`}).join('')+'</tbody>';
 }
 function repStatus(o,now){
   const r=o.r||{};

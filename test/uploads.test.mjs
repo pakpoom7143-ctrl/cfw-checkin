@@ -47,6 +47,10 @@ test('ตารางเก่าที่ไม่มี log: บอกเว�
   await save('c', 'file'); ({ c } = await logOf());
   assert.equal(c.length, 3); assert.equal(c[1].at, T('2026-12-24T09:30:00')); assert.equal(c[2].src, 'file');
 });
+test('rosterlog ส่งผลตรวจความครบมาด้วย', async () => {
+  const j = (await api({ op: 'rosterlog', month: '2027-01' }, 'HO1234')).body;
+  assert.deepEqual(j.checks.a, { miss: [], fresh: [] });
+});
 test('สิทธิ์: หัวหน้าเห็นเฉพาะสาขาตัวเอง จุดลงเวลาไม่เห็น', async () => {
   assert.deepEqual(Object.keys(await logOf('333333')), ['c']);
   assert.equal((await api({ op: 'rosterlog', month: '2027-01' }, '444444')).code, 403);

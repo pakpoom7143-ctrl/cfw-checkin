@@ -607,17 +607,21 @@ function initReport(){
 let uTk=0;
 const upTime=t=>{if(!t)return 'ไม่ทราบเวลา';const d=new Date(t);return TH_DAYS[d.getDay()]+' '+d.getDate()+' '+monLabel(key(d).slice(0,7))+' เวลา '+hm(t)+' น.'};
 const upBy=x=>[whoRole(x.by),x.src==='file'?'ไฟล์ Excel':x.src==='web'?'แก้ในหน้าตารางกะ':''].filter(Boolean).join(' · ')||'-';
+const dayRuns=a=>{const o=[];for(const d of a){const l=o[o.length-1];if(l&&l[1]===d-1)l[1]=d;else o.push([d,d])}return o.map(([x,y])=>x===y?x:x+'–'+y).join(', ')};
+function upCheck(c){if(!c)return '-';const nw=c.fresh.length?`<div class="note">พนักงานใหม่ ไม่นับ: ${esc(c.fresh.join(', '))}</div>`:'';
+  if(!c.miss.length)return '<span class="tag ok">เรียบร้อย</span>'+nw;
+  return `<span class="tag miss">ไม่ครบ ${c.miss.length} คน</span><details style="border:0;padding:0;margin:4px 0 0;background:none"><summary>ดูรายชื่อ</summary>${c.miss.map(x=>`<div class="note"><b>${esc(x.who)}</b> ว่างวันที่ ${dayRuns(x.days)}</div>`).join('')}</details>`+nw}
 async function loadUploads(){
   const m=$('uMon').value,tk=++uTk;if(!m)return;
   $('uSub').textContent='กำลังโหลด…';$('uT').innerHTML='';
   let j;try{j=await call({op:'rosterlog',month:m})}catch(e){if(tk===uTk)$('uSub').textContent='โหลดไม่สำเร็จ: '+e.message;return}
   if(tk!==uTk)return;
-  const L=(S.role==='admin'?S.branches:S.branches.filter(b=>b.id===S.branch)).map(b=>({n:b.name||b.id,log:j.branches[b.id]||[]})),no=L.filter(x=>!x.log.length);
-  $('uSub').textContent='ตารางกะเดือน '+monLabel(m)+' · อัปโหลดแล้ว '+(L.length-no.length)+' จาก '+L.length+' สาขา'+(no.length?' · ยังไม่อัปโหลด: '+no.map(x=>x.n).join(', '):' · ครบทุกสาขา');
-  $('uT').innerHTML='<thead><tr><th>สาขา</th><th>สถานะ</th><th>อัปโหลดครั้งแรก</th><th>บันทึกล่าสุด</th><th>โดย</th><th class="n">พนักงาน (คน)</th><th>ประวัติ</th></tr></thead><tbody>'+L.map(({n,log})=>{
-    if(!log.length)return `<tr><td><b>${esc(n)}</b></td><td><span class="tag abs">ยังไม่อัปโหลด</span></td><td>-</td><td>-</td><td>-</td><td class="n">-</td><td>-</td></tr>`;
+  const L=(S.role==='admin'?S.branches:S.branches.filter(b=>b.id===S.branch)).map(b=>({n:b.name||b.id,log:j.branches[b.id]||[],ck:(j.checks||{})[b.id]})),bad=L.filter(x=>x.ck&&x.ck.miss.length).length,up=L.filter(x=>x.log.length).length,no=L.filter(x=>!x.log.length);
+  $('uSub').textContent='ตารางกะเดือน '+monLabel(m)+' · อัปโหลดแล้ว '+(L.length-no.length)+' จาก '+L.length+' สาขา'+(up?' · เรียบร้อย '+(up-bad)+' · ไม่ครบ '+bad:'')+(no.length?' · ยังไม่อัปโหลด: '+no.map(x=>x.n).join(', '):' · ครบทุกสาขา');
+  $('uT').innerHTML='<thead><tr><th>สาขา</th><th>สถานะ</th><th>กะครบทุกคนทุกวัน</th><th>อัปโหลดครั้งแรก</th><th>บันทึกล่าสุด</th><th>โดย</th><th class="n">พนักงาน (คน)</th><th>ประวัติ</th></tr></thead><tbody>'+L.map(({n,log,ck})=>{
+    if(!log.length)return `<tr><td><b>${esc(n)}</b></td><td><span class="tag abs">ยังไม่อัปโหลด</span></td><td>-</td><td>-</td><td>-</td><td>-</td><td class="n">-</td><td>-</td></tr>`;
     const a=log[0],z=log[log.length-1];
-    return `<tr><td><b>${esc(n)}</b></td><td><span class="tag ok">อัปโหลดแล้ว</span></td><td>${a.p?'<span class="note">ไม่มีบันทึก</span>':esc(upTime(a.at))}</td><td>${esc(upTime(z.at))}</td><td>${esc(upBy(z))}</td><td class="n">${z.n}</td><td>${log.length>1?`<details style="border:0;padding:0;margin:0;background:none"><summary>${log.length} ครั้ง</summary>${log.slice().reverse().map(x=>`<div class="note">${esc(upTime(x.at)+' · '+upBy(x)+' · '+x.n+' คน')}</div>`).join('')}</details>`:'1 ครั้ง'}</td></tr>`}).join('')+'</tbody>';
+    return `<tr><td><b>${esc(n)}</b></td><td><span class="tag ok">อัปโหลดแล้ว</span></td><td>${upCheck(ck)}</td><td>${a.p?'<span class="note">ไม่มีบันทึก</span>':esc(upTime(a.at))}</td><td>${esc(upTime(z.at))}</td><td>${esc(upBy(z))}</td><td class="n">${z.n}</td><td>${log.length>1?`<details style="border:0;padding:0;margin:0;background:none"><summary>${log.length} ครั้ง</summary>${log.slice().reverse().map(x=>`<div class="note">${esc(upTime(x.at)+' · '+upBy(x)+' · '+x.n+' คน')}</div>`).join('')}</details>`:'1 ครั้ง'}</td></tr>`}).join('')+'</tbody>';
 }
 function repStatus(o,now){
   const r=o.r||{};
