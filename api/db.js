@@ -83,6 +83,17 @@ async function fixAtt(path, d) {
   const [, br, , k] = path.split('/');
   return { ...d, rows: aliasRows(d.rows, await aliasOf(br, k.slice(0, 7))) };
 }
+// บันทึกว่าตารางกะถูกอัปโหลด/บันทึกเมื่อไหร่ โดยใคร: log = [{at, by, src: file|web, n, p}] เก่าไปใหม่ (p = อาจมีการบันทึกก่อนหน้าที่ไม่มีหลักฐาน)
+const BAK_FROM = Date.parse('2026-12-23T00:00:00+07:00'); // ตั้งแต่วันนี้ การบันทึกทับทุกครั้งมีสำเนา rosterbak
+const LOG_MAX = 30;
+const logItem = (d, src) => ({ at: +d.at || 0, by: d.by || '', src, n: (d.staff || []).length });
+function rosterLog(cur, bak) {
+  if (!cur || !Array.isArray(cur.staff)) return [];
+  if (Array.isArray(cur.log) && cur.log.length) return cur.log;
+  const log = [...(bak && Array.isArray(bak.staff) ? [logItem(bak, '')] : []), logItem(cur, '')];
+  if (log.length > 1 || log[0].at < BAK_FROM) log[0].p = 1;
+  return log;
+}
 async function getMany(paths) {
   if (!paths.length) return {};
   const rows = await sb('kv?select=path,data&path=in.(' + paths.map(p => encodeURIComponent('"' + p + '"')).join(',') + ')');
@@ -319,8 +330,11 @@ export default async function handler(req, res) {
         if (cur) for (const o of normStaff(cur.staff, sub)) if (o.id.startsWith('X-')) { const c = staff.filter(s => nameKey(s.name) && nameKey(s.name) === nameKey(o.name)); if (c.length === 1 && c[0].id !== o.id) alias[o.id] = c[0].id; }
         for (const a of Object.keys(alias)) if (ids.has(a)) delete alias[a];
         const at = Math.max(Date.now(), cat + 1);
-        if (cur) await setDoc(`b/${br}/rosterbak/${sub}`, cur); // สำเนาฉบับก่อนหน้า 1 ชุด
-        await setDoc(b.path, { month: sub, branch: br, staff, alias, at, by: u.role });
+        const bakPath = `b/${br}/rosterbak/${sub}`, log = rosterLog(cur, cur && !cur.log ? await getDoc(bakPath) : null);
+        log.push(logItem({ at, by: u.role, staff }, b.data.src === 'file' ? 'file' : b.data.src === 'web' ? 'web' : ''));
+        if (log.length > LOG_MAX) log.splice(1, log.length - LOG_MAX); // เก็บครั้งแรกไว้เสมอ
+        if (cur) await setDoc(bakPath, cur); // สำเนาฉบับก่อนหน้า 1 ชุด
+        await setDoc(b.path, { month: sub, branch: br, staff, alias, at, by: u.role, log });
         AL.delete(b.path);
         return res.json({ ok: true, at });
       }
@@ -336,6 +350,16 @@ export default async function handler(req, res) {
       await merge(path, { list: { [emp]: b.op === 'person-del' ? { del: Date.now(), delBy: u.role } : { del: null, delBy: null } } });
       for (const k of AL.keys()) if (k.startsWith(`b/${br}/`)) AL.delete(k);
       return res.json({ ok: true });
+    }
+    if (b.op === 'rosterlog') { // สรุปว่าสาขาไหนมีตารางกะของเดือนนี้แล้ว อัปโหลดเมื่อไหร่ (HO ทุกสาขา · หัวหน้าเฉพาะสาขาตัวเอง)
+      const m = String(b.month || '');
+      if (!/^\d{4}-\d{2}$/.test(m)) return res.status(400).json({ error: 'bad request' });
+      if (u.role !== 'admin' && u.role !== 'sup') return res.status(403).json({ error: 'ไม่มีสิทธิ์' });
+      const get = async kind => Object.fromEntries((await sb(`kv?select=path,data&path=like.b/${u.role === 'admin' ? '*' : u.branch}/${kind}/${m}`) || []).map(r => [r.path.split('/')[1], r.data]));
+      const [cur, bak] = await Promise.all([get('roster'), get('rosterbak')]);
+      const branches = {};
+      for (const [br, d] of Object.entries(cur)) if (d && Array.isArray(d.staff) && d.staff.length) branches[br] = rosterLog(d, bak[br]);
+      return res.json({ month: m, branches });
     }
     if (b.op === 'list') {
       const kind = b.kind, br = b.branch === '*' ? '*' : String(b.branch || '');
