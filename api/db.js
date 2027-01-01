@@ -1,7 +1,7 @@
 // API กลางระหว่างหน้าเว็บกับ Supabase
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import { normStaff, repairStaff, aliasRows, linkIds, nameKey, rosterGaps } from '../lib/roster.js';
+import { normStaff, repairStaff, aliasRows, linkIds, nameKey, rosterGaps, punchState, lateMsg } from '../lib/roster.js';
 // สิทธิ์: admin (ACCESS_CODE ใน Vercel = HO) | sup (PIN หัวหน้าสาขา หรือรหัส HR สาขา สิทธิ์เท่ากัน) | kiosk (PIN จุดลงเวลาของสาขา)
 const URL_ = (process.env.SUPABASE_URL || '').replace(/\/$/, '');
 const KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
@@ -131,13 +131,7 @@ async function personState(br, emp, now) {
   const staff = rs.flat().find(s => s.id === emp) || null;
   const codeOf = k => { const s = (roster[k.slice(0, 7)] || []).find(x => x.id === emp); return s ? (s.d[+k.slice(8) - 1] || '') : ''; };
   const rowOf = k => (((docs[`b/${br}/att/${k}`] || {}).rows) || {})[emp] || null;
-  const th = startOf(codeOf(t)), tst = th == null ? null : sStart(t, th);
-  let d = null;
-  for (const k of [t, y]) { const r = rowOf(k); if (r && r.in && !r.out) { const h = startOf(codeOf(k)); const en = h == null ? r.in + len * 36e5 : sStart(k, h) + len * 36e5; if (now < en + 3 * 36e5 && (k === t || tst == null || now < tst - 2 * 36e5)) { d = { act: 'out', k, h, r }; break; } } }
-  if (!d) for (const k of [t, y]) { const h = startOf(codeOf(k)); if (h == null) continue; const s0 = sStart(k, h); if (now >= s0 - 4 * 36e5 && now <= s0 + len * 36e5) { const r = rowOf(k); d = r && r.in && r.out ? { act: 'done', k, h, r } : { act: 'in', k, h, r }; break; } }
-  // ไม่มีกะในตาราง (รายวัน) กะข้ามคืนที่ลงครบแล้ว: ยังไม่พ้นช่วงกะ = จบแล้ว ไม่เปิดรอบใหม่
-  if (!d && tst == null && !(rowOf(t) || {}).in) { const r = rowOf(y); if (r && r.in && r.out && startOf(codeOf(y)) == null && now <= r.in + len * 36e5) d = { act: 'done', k: y, h: null, r }; }
-  if (!d) { const r = rowOf(t); d = r && r.in && r.out ? { act: 'done', k: t, h: null, r } : { act: 'in', k: t, h: null, r }; }
+  const d = punchState({ now, len, t, y, code: codeOf, hr: startOf, row: rowOf, start: sStart });
   const p = ((ppl || {}).list || {})[emp] || null;
   const prof = p && p.del && d.act !== 'out' ? null : p; // ถูกลบระหว่างอยู่ในงาน: ยังกดพัก/ออกงานของรอบนี้ได้
   return { ...d, len, grace, staff, prof, codeOf };
@@ -242,7 +236,7 @@ export default async function handler(req, res) {
         if (!EMP_RE.test(emp)) return res.status(400).json({ error: 'รหัสไม่ถูกต้อง' });
         const s = await personState(br, emp, now);
         if (!s.staff && !s.prof) return res.json({ ...base, me: null, unknown: true });
-        return res.json({ ...base, me: profileOut(emp, s), next: { act: s.act, k: s.k, h: s.h, in: (s.r || {}).in || null, out: (s.r || {}).out || null, bs: (s.r || {}).bs || null, be: (s.r || {}).be || null, len: s.len }, hist: await history(br, emp, now, s) });
+        return res.json({ ...base, me: profileOut(emp, s), next: { act: s.act, k: s.k, h: s.h, until: s.until || null, alt: s.alt ? { k: s.alt.k, h: s.alt.h } : null, in: (s.r || {}).in || null, out: (s.r || {}).out || null, bs: (s.r || {}).bs || null, be: (s.r || {}).be || null, len: s.len }, hist: await history(br, emp, now, s) });
       }
       // op self: ลงชื่อครั้งแรก (ถ้ามี reg) แล้วลงเวลา
       const reg = b.reg && typeof b.reg === 'object' ? b.reg : null;
@@ -266,7 +260,7 @@ export default async function handler(req, res) {
         }
       }
       if (!EMP_RE.test(emp)) return res.status(400).json({ error: 'ยังไม่ได้ลงชื่อ' });
-      const s = await personState(br, emp, now);
+      let s = await personState(br, emp, now);
       if (!s.staff && !s.prof) return res.status(404).json({ error: 'ไม่พบข้อมูลของคุณ ลงชื่อใหม่อีกครั้ง', code: 'reg' });
       const want = ['bs', 'be'].includes(b.act) ? b.act : null;
       if (want) {
@@ -278,8 +272,9 @@ export default async function handler(req, res) {
         const me = profileOut(emp, s);
         return res.json({ ok: true, emp, me, act: want, t: now, h: s.h, len: s.len, in: r0.in, bs: want === 'bs' ? now : r0.bs, be: want === 'be' ? now : null, branch: base.branch });
       }
+      if (b.act === 'in' && s.alt) s = { ...s, ...s.alt }; // เลือกเข้ากะใหม่ ทั้งที่เมื่อวานยังไม่กดออก
       if (s.act === 'done') return res.status(409).json({ error: 'วันนี้ลงเวลาครบแล้ว เข้า ' + hmTH(s.r.in) + ' ออก ' + hmTH(s.r.out) });
-      if (s.act === 'in' && s.r && s.r.in) return res.status(409).json({ error: 'เข้างานไปแล้วเวลา ' + hmTH(s.r.in) + ' ให้หัวหน้าแก้เวลาออกงาน' });
+      if (s.act === 'late') return res.status(409).json({ error: lateMsg(hmTH(s.r.in), hmTH(s.until)) });
       const me = profileOut(emp, s);
       const rec = s.act === 'in'
         ? { in: now, via: 'qr', type: me.type, pos: me.pos, nick: me.nick, ...(me.name ? { name: me.name } : {}), ...(s.h == null ? { off: true } : {}) }
