@@ -134,6 +134,7 @@ function decide(id,now){
   return punchState({now,len:L,t,y,code:k=>codeOf(b,id,k),hr:startOf,row:k=>rows(b,k)[id],start:shiftStart});
 }
 const grpAt=(r,t)=>gName(GROUPS().some(g=>g.id===(r||{}).grp)?r.grp:groupOf(new Date((r&&r.in)||t).getHours()));
+const altMsg=tin=>'เมื่อวานเข้างาน '+tin+' ยังไม่ได้กดออก · ถ้าเพิ่งเลิกงานกด "ออกงาน" ถ้ามาเริ่มกะใหม่กดปุ่มด้านล่าง';
 function pick(id){
   const b=S.branch,s=staffById(b,id);if(!s){showPick(`<div class="res late">ไม่พบรหัส/ชื่อ “${esc(id)}”</div>`);return}
   const now=Date.now(),d=decide(id,now),L=LEN(),day1=isDaily(b,{s,r:rows(b,d.k)[id]});
@@ -144,7 +145,8 @@ function pick(id){
   else{const rr=d.act==='out'?(rows(b,d.k)[id]||{}):{},onB=rr.bs&&!rr.be;
     if(onB)body+=kBrkRing(rr.bs)+`<button class="big brk" id="bBrk" data-a="be">กลับจากพัก ${hm(now)}</button>`;
     body+=`<button class="big ${d.act==='out'?'out':''}${onB?' small':''}" id="bAct">${d.act==='in'?'เข้างาน':'ออกงาน'} ${hm(now)}</button>`;
-    if(d.act==='out'&&!rr.bs)body+=`<button class="brk2" id="bBrk" data-a="bs">🍚 พักทานข้าว (${BRK()} นาที)</button>`;
+    if(d.alt)body+=`<p class="hint">${esc(altMsg(hm(rr.in)))}</p><button class="big" id="bNew">เข้างานกะใหม่ ${hm(now)}</button>`;
+    else if(d.act==='out'&&!rr.bs)body+=`<button class="brk2" id="bBrk" data-a="bs">🍚 พักทานข้าว (${BRK()} นาที)</button>`;
     else if(rr.be)body+=`<p class="hint">พักแล้ว ${hm(rr.bs)}–${hm(rr.be)}</p>`;
     body+=`<button id="bCancel">ไม่ใช่ฉัน</button>`}
   showPick(body);if($('kBrkCd'))kBrkTick(d.act==='out'?(rows(b,d.k)[id]||{}).bs:0);
@@ -153,8 +155,8 @@ function pick(id){
     try{res=await call({op:'punch',branch:b,k:d.k,emp:id,act:a})}catch(e){showPick(`<h2 class="who">${esc(s.nick)}</h2><div class="res late">${esc(e.message)}</div>`);clearTimeout(S.clear);S.clear=setTimeout(resetPick,6000);return}
     const msg=a==='bs'?'เริ่มพัก '+hm(res.t)+' · กลับก่อน '+hm(res.t+BRK()*6e4):'กลับจากพัก '+hm(res.t);
     showPick(`<h2 class="who">${esc(s.nick)}</h2><div class="res ${a==='bs'?'info':'ok'}">${esc(msg)}</div>`);if(a==='bs')kBrkFull(s.nick,res.t,15000);S.recent.unshift({n:s.nick,m:msg});S.recent=S.recent.slice(0,8);renderRecent();refreshDay(b,d.k);clearTimeout(S.clear);if(a!=='bs')S.clear=setTimeout(resetPick,5000)};
-  if($('bAct'))$('bAct').onclick=async()=>{
-    const btn=$('bAct');btn.disabled=true;const dd=decide(id,Date.now());if(dd.act!=='in'&&dd.act!=='out')return pick(id);let geo=null;
+  const punch=async(btn,isNew)=>{
+    btn.disabled=true;let dd=decide(id,Date.now());if(isNew&&dd.alt)dd=dd.alt;else if(isNew)return pick(id);if(dd.act!=='in'&&dd.act!=='out')return pick(id);let geo=null;
     const br=curBranch();
     if(br&&br.geo){btn.textContent='กำลังตรวจตำแหน่ง…';try{geo=await getGeo()}catch(e){showPick('<div class="res late">'+esc(e.message)+'</div>');return}}
     let res;try{res=await call({op:'punch',branch:b,k:dd.k,emp:id,act:dd.act,geo})}catch(e){showPick(`<h2 class="who">${esc(s.nick)}</h2><div class="res late">${esc(e.message)}</div>`);refreshDay(b,dd.k);clearTimeout(S.clear);S.clear=setTimeout(resetPick,6000);return}
@@ -165,6 +167,8 @@ function pick(id){
     S.recent.unshift({n:s.nick,m:msg});S.recent=S.recent.slice(0,8);renderRecent();refreshDay(b,dd.k);
     clearTimeout(S.clear);S.clear=setTimeout(resetPick,5000);
   };
+  if($('bAct'))$('bAct').onclick=()=>punch($('bAct'));
+  if($('bNew'))$('bNew').onclick=()=>punch($('bNew'),true);
   clearTimeout(S.clear);S.clear=setTimeout(resetPick,20000);
 }
 function showPick(h){$('pick').innerHTML=h}
@@ -807,7 +811,7 @@ function scReg(j){
 }
 function scReady(j){
   const me=j.me,n=j.next,L=n.len||LEN();
-  if(n.act==='out'&&n.bs&&!n.be){brkSave({emp:me.emp,nick:me.nick,bs:n.bs});return brkScreen({emp:me.emp,nick:me.nick,bs:n.bs,canEnd:true})}
+  if(n.act==='out'&&n.bs&&!n.be&&!n.alt){brkSave({emp:me.emp,nick:me.nick,bs:n.bs});return brkScreen({emp:me.emp,nick:me.nick,bs:n.bs,canEnd:true})}
   {const v=brkGet();if(v&&v.emp===me.emp&&(n.act!=='out'||n.be))brkSave(null)}
   $('scTitle').textContent=n.act==='out'||n.act==='late'?'ออกงาน':'เข้างาน';
   const sh=n.h==null?(me.type==='รายวัน'?'กะตามเวลาที่เข้างาน':'ไม่มีกะในตารางวันนี้'):'กะ '+pad(n.h)+':00–'+pad((n.h+L)%24)+':00';
@@ -815,13 +819,15 @@ function scReady(j){
   scB(`<div><h2 style="font-size:28px">สวัสดี ${esc(me.nick||me.emp)}</h2><p class="note" style="margin:4px 0 0">${esc(me.pos)} · ${esc(me.type)} · ${esc(me.emp)}<br>${esc(sh)}${n.act==='out'?'<br>เข้างาน '+hm(n.in)+esc(worked):''}</p></div>
   <div class="sBig" id="scClock">${hm(Date.now())}</div><p class="center note" style="margin:0">ระบบใช้เวลาจากเซิร์ฟเวอร์</p>
   ${n.act==='done'?`<div class="res info">วันนี้ลงเวลาครบแล้ว เข้า ${hm(n.in)} ออก ${hm(n.out)}</div>`:n.act==='late'?`<div class="res late">${esc(lateMsg(hm(n.in),hm(n.until)))}</div>`:`<button class="pri sGo ${n.act==='out'?'out':''}" id="scGo">${n.act==='out'?'ออกงาน':'เข้างาน'}</button>`}
-  ${n.act==='out'&&!n.bs?`<button class="sBrk" id="scBs">🍚 พักทานข้าว (${BRK()} นาที)</button>`:''}${n.act==='out'&&n.bs&&n.be?`<p class="center note" style="margin:0">พักแล้ว ${hm(n.bs)}–${hm(n.be)}</p>`:''}
+  ${n.alt?`<p class="center note" style="margin:0">${esc(altMsg(hm(n.in)))}</p><button class="pri sGo" id="scNew">เข้างานกะใหม่</button>`:''}${n.act==='out'&&!n.bs&&!n.alt?`<button class="sBrk" id="scBs">🍚 พักทานข้าว (${BRK()} นาที)</button>`:''}${n.act==='out'&&n.bs&&n.be?`<p class="center note" style="margin:0">พักแล้ว ${hm(n.bs)}–${hm(n.be)}</p>`:''}
   <p class="note" id="scMsg" style="margin:0;color:var(--red)"></p>
   <div class="row"><button id="scHist" style="flex:1">ของฉัน</button><button id="scNot" style="flex:1">ไม่ใช่ฉัน</button></div>`);
   if($('scBs'))$('scBs').onclick=async()=>{$('scBs').disabled=true;try{const r=await call({op:'self',b:SC.b,t:SC.t,emp:me.emp,act:'bs'});brkSave({emp:me.emp,nick:me.nick,bs:r.bs});brkScreen({emp:me.emp,nick:me.nick,bs:r.bs,canEnd:true})}catch(e){if(e.code)return scErr(e);$('scMsg').textContent=e.message;$('scBs').disabled=false}};
   $('scHist').onclick=()=>scHist(j);
   $('scNot').onclick=()=>{setMe(null);SC.type='ประจำ';scReg(j)};
-  if($('scGo'))$('scGo').onclick=async()=>{$('scGo').disabled=true;try{const r=await call({op:'self',b:SC.b,t:SC.t,emp:me.emp});scDone(r)}catch(e){if(e.code)return scErr(e);$('scMsg').textContent=e.message;$('scGo').disabled=false}};
+  const go=(el,act)=>async()=>{el.disabled=true;try{const r=await call({op:'self',b:SC.b,t:SC.t,emp:me.emp,...(act?{act}:{})});scDone(r)}catch(e){if(e.code)return scErr(e);$('scMsg').textContent=e.message;el.disabled=false}};
+  if($('scGo'))$('scGo').onclick=go($('scGo'));
+  if($('scNew'))$('scNew').onclick=go($('scNew'),'in');
 }
 function scDone(r,isNew){
   if(r.act==='out')brkSave(null);

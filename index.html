@@ -660,17 +660,17 @@ function rosterGaps(list,prev,m,pm,up){
 
 // ตัดสินว่ากดครั้งนี้คือ เข้างาน (in) ออกงาน (out) ครบแล้ว (done) หรือเลยเวลากดออก (late) ใช้ร่วมกันทั้งมือถือ (api) และจอหน้าประตู (เว็บ)
 // t/y = วันนี้/เมื่อวาน · code(k) = รหัสกะ · hr(code) = ชั่วโมงเริ่ม หรือ null · row(k) = แถวลงเวลา · start(k,h) = เวลาเริ่มกะ (ms)
-const OUT_H = 16; // กดออกงานได้ถึงกี่ชั่วโมงหลังเริ่มกะ (หรือหลังเข้างาน ถ้าเข้าหลังเริ่มกะ/ไม่มีกะ)
+// เมื่อวานยังไม่กดออกแต่อาจมาเข้ากะใหม่แล้ว: ให้ act = out พร้อม alt = ข้อมูลเข้างานกะใหม่ ให้พนักงานเลือกเอง
+const OUT_H = 16; // กดออกงานได้กี่ชั่วโมงนับจากเวลาเข้างาน (ทุกคน)
 function punchState({ now, len, t, y, code, hr, row, start }) {
-  const H = 36e5, h0 = k => hr(code(k)), th = h0(t), tst = th == null ? null : start(t, th), max = Math.max(OUT_H, len + 3) * H;
-  const until = (k, r) => {
-    const h = h0(k), from = h == null ? r.in : Math.max(r.in, start(k, h)), end = from + max;
-    if (k === t) return end;
-    if (tst != null) return Math.min(end, tst - 2 * H); // ไม่ชนกะวันนี้
-    if (String(code(t) || '').trim()) return end; // วันนี้เป็นวันหยุด/ลา
-    return Math.max(from + (len + 3) * H, Math.min(end, start(t, 3))); // ไม่รู้กะวันนี้: หลังตี 3 อาจมาเข้ากะใหม่ จึงใช้เกณฑ์สั้น
-  };
-  for (const k of [t, y]) { const r = row(k); if (r && r.in && !r.out && now < until(k, r)) return { act: 'out', k, h: h0(k), r }; }
+  const H = 36e5, h0 = k => hr(code(k)), th = h0(t), tst = th == null ? null : start(t, th), until = r => r.in + OUT_H * H;
+  const rt = row(t), ry = row(y), open = (r) => r && r.in && !r.out && now < until(r);
+  if (open(rt)) return { act: 'out', k: t, h: th, r: rt };
+  if (open(ry) && !(rt && rt.in)) {
+    const out = { act: 'out', k: y, h: h0(y), r: ry };
+    const maybeNew = tst != null ? now >= tst - 2 * H : now >= Math.max(ry.in + (len + 3) * H, start(t, 3)) && !String(code(t) || '').trim();
+    return maybeNew ? { ...out, alt: { act: 'in', k: t, h: tst != null && now <= tst + len * H ? th : null, r: rt } } : out;
+  }
   let d = null;
   for (const k of [t, y]) { const h = h0(k); if (h == null) continue; const s0 = start(k, h); if (now >= s0 - 4 * H && now <= s0 + len * H) { const r = row(k); d = { act: r && r.in && r.out ? 'done' : 'in', k, h, r }; break; } }
   // ไม่มีกะในตาราง (รายวัน) กะข้ามคืนที่ลงครบแล้ว: ยังไม่พ้นช่วงกะ = จบแล้ว ไม่เปิดรอบใหม่
@@ -678,7 +678,7 @@ function punchState({ now, len, t, y, code, hr, row, start }) {
   // เพิ่งเลยเวลากดออกของเมื่อวานหลังเที่ยงคืน: บอกว่าเลยเวลา ไม่เปิดวันใหม่ให้กดผิด
   if (!d && now < start(t, 3) && !(row(t) || {}).in) { const r = row(y); if (r && r.in && !r.out) d = { act: 'in', k: y, h: h0(y), r }; }
   if (!d) { const r = row(t); d = { act: r && r.in && r.out ? 'done' : 'in', k: t, h: r && r.in ? th : null, r }; }
-  if (d.act === 'in' && d.r && d.r.in) d = { ...d, act: 'late', until: until(d.k, d.r) };
+  if (d.act === 'in' && d.r && d.r.in) d = { ...d, act: 'late', until: until(d.r) };
   return d;
 }
 const lateMsg = (tin, tuntil) => 'เลยเวลากดออกงานแล้ว (เข้างาน ' + tin + ' กดออกได้ถึง ' + tuntil + ') แจ้งหัวหน้าให้ใส่เวลาออกที่หน้า Back-office';
@@ -817,6 +817,7 @@ function decide(id,now){
   return punchState({now,len:L,t,y,code:k=>codeOf(b,id,k),hr:startOf,row:k=>rows(b,k)[id],start:shiftStart});
 }
 const grpAt=(r,t)=>gName(GROUPS().some(g=>g.id===(r||{}).grp)?r.grp:groupOf(new Date((r&&r.in)||t).getHours()));
+const altMsg=tin=>'เมื่อวานเข้างาน '+tin+' ยังไม่ได้กดออก · ถ้าเพิ่งเลิกงานกด "ออกงาน" ถ้ามาเริ่มกะใหม่กดปุ่มด้านล่าง';
 function pick(id){
   const b=S.branch,s=staffById(b,id);if(!s){showPick(`<div class="res late">ไม่พบรหัส/ชื่อ “${esc(id)}”</div>`);return}
   const now=Date.now(),d=decide(id,now),L=LEN(),day1=isDaily(b,{s,r:rows(b,d.k)[id]});
@@ -827,7 +828,8 @@ function pick(id){
   else{const rr=d.act==='out'?(rows(b,d.k)[id]||{}):{},onB=rr.bs&&!rr.be;
     if(onB)body+=kBrkRing(rr.bs)+`<button class="big brk" id="bBrk" data-a="be">กลับจากพัก ${hm(now)}</button>`;
     body+=`<button class="big ${d.act==='out'?'out':''}${onB?' small':''}" id="bAct">${d.act==='in'?'เข้างาน':'ออกงาน'} ${hm(now)}</button>`;
-    if(d.act==='out'&&!rr.bs)body+=`<button class="brk2" id="bBrk" data-a="bs">🍚 พักทานข้าว (${BRK()} นาที)</button>`;
+    if(d.alt)body+=`<p class="hint">${esc(altMsg(hm(rr.in)))}</p><button class="big" id="bNew">เข้างานกะใหม่ ${hm(now)}</button>`;
+    else if(d.act==='out'&&!rr.bs)body+=`<button class="brk2" id="bBrk" data-a="bs">🍚 พักทานข้าว (${BRK()} นาที)</button>`;
     else if(rr.be)body+=`<p class="hint">พักแล้ว ${hm(rr.bs)}–${hm(rr.be)}</p>`;
     body+=`<button id="bCancel">ไม่ใช่ฉัน</button>`}
   showPick(body);if($('kBrkCd'))kBrkTick(d.act==='out'?(rows(b,d.k)[id]||{}).bs:0);
@@ -836,8 +838,8 @@ function pick(id){
     try{res=await call({op:'punch',branch:b,k:d.k,emp:id,act:a})}catch(e){showPick(`<h2 class="who">${esc(s.nick)}</h2><div class="res late">${esc(e.message)}</div>`);clearTimeout(S.clear);S.clear=setTimeout(resetPick,6000);return}
     const msg=a==='bs'?'เริ่มพัก '+hm(res.t)+' · กลับก่อน '+hm(res.t+BRK()*6e4):'กลับจากพัก '+hm(res.t);
     showPick(`<h2 class="who">${esc(s.nick)}</h2><div class="res ${a==='bs'?'info':'ok'}">${esc(msg)}</div>`);if(a==='bs')kBrkFull(s.nick,res.t,15000);S.recent.unshift({n:s.nick,m:msg});S.recent=S.recent.slice(0,8);renderRecent();refreshDay(b,d.k);clearTimeout(S.clear);if(a!=='bs')S.clear=setTimeout(resetPick,5000)};
-  if($('bAct'))$('bAct').onclick=async()=>{
-    const btn=$('bAct');btn.disabled=true;const dd=decide(id,Date.now());if(dd.act!=='in'&&dd.act!=='out')return pick(id);let geo=null;
+  const punch=async(btn,isNew)=>{
+    btn.disabled=true;let dd=decide(id,Date.now());if(isNew&&dd.alt)dd=dd.alt;else if(isNew)return pick(id);if(dd.act!=='in'&&dd.act!=='out')return pick(id);let geo=null;
     const br=curBranch();
     if(br&&br.geo){btn.textContent='กำลังตรวจตำแหน่ง…';try{geo=await getGeo()}catch(e){showPick('<div class="res late">'+esc(e.message)+'</div>');return}}
     let res;try{res=await call({op:'punch',branch:b,k:dd.k,emp:id,act:dd.act,geo})}catch(e){showPick(`<h2 class="who">${esc(s.nick)}</h2><div class="res late">${esc(e.message)}</div>`);refreshDay(b,dd.k);clearTimeout(S.clear);S.clear=setTimeout(resetPick,6000);return}
@@ -848,6 +850,8 @@ function pick(id){
     S.recent.unshift({n:s.nick,m:msg});S.recent=S.recent.slice(0,8);renderRecent();refreshDay(b,dd.k);
     clearTimeout(S.clear);S.clear=setTimeout(resetPick,5000);
   };
+  if($('bAct'))$('bAct').onclick=()=>punch($('bAct'));
+  if($('bNew'))$('bNew').onclick=()=>punch($('bNew'),true);
   clearTimeout(S.clear);S.clear=setTimeout(resetPick,20000);
 }
 function showPick(h){$('pick').innerHTML=h}
@@ -1490,7 +1494,7 @@ function scReg(j){
 }
 function scReady(j){
   const me=j.me,n=j.next,L=n.len||LEN();
-  if(n.act==='out'&&n.bs&&!n.be){brkSave({emp:me.emp,nick:me.nick,bs:n.bs});return brkScreen({emp:me.emp,nick:me.nick,bs:n.bs,canEnd:true})}
+  if(n.act==='out'&&n.bs&&!n.be&&!n.alt){brkSave({emp:me.emp,nick:me.nick,bs:n.bs});return brkScreen({emp:me.emp,nick:me.nick,bs:n.bs,canEnd:true})}
   {const v=brkGet();if(v&&v.emp===me.emp&&(n.act!=='out'||n.be))brkSave(null)}
   $('scTitle').textContent=n.act==='out'||n.act==='late'?'ออกงาน':'เข้างาน';
   const sh=n.h==null?(me.type==='รายวัน'?'กะตามเวลาที่เข้างาน':'ไม่มีกะในตารางวันนี้'):'กะ '+pad(n.h)+':00–'+pad((n.h+L)%24)+':00';
@@ -1498,13 +1502,15 @@ function scReady(j){
   scB(`<div><h2 style="font-size:28px">สวัสดี ${esc(me.nick||me.emp)}</h2><p class="note" style="margin:4px 0 0">${esc(me.pos)} · ${esc(me.type)} · ${esc(me.emp)}<br>${esc(sh)}${n.act==='out'?'<br>เข้างาน '+hm(n.in)+esc(worked):''}</p></div>
   <div class="sBig" id="scClock">${hm(Date.now())}</div><p class="center note" style="margin:0">ระบบใช้เวลาจากเซิร์ฟเวอร์</p>
   ${n.act==='done'?`<div class="res info">วันนี้ลงเวลาครบแล้ว เข้า ${hm(n.in)} ออก ${hm(n.out)}</div>`:n.act==='late'?`<div class="res late">${esc(lateMsg(hm(n.in),hm(n.until)))}</div>`:`<button class="pri sGo ${n.act==='out'?'out':''}" id="scGo">${n.act==='out'?'ออกงาน':'เข้างาน'}</button>`}
-  ${n.act==='out'&&!n.bs?`<button class="sBrk" id="scBs">🍚 พักทานข้าว (${BRK()} นาที)</button>`:''}${n.act==='out'&&n.bs&&n.be?`<p class="center note" style="margin:0">พักแล้ว ${hm(n.bs)}–${hm(n.be)}</p>`:''}
+  ${n.alt?`<p class="center note" style="margin:0">${esc(altMsg(hm(n.in)))}</p><button class="pri sGo" id="scNew">เข้างานกะใหม่</button>`:''}${n.act==='out'&&!n.bs&&!n.alt?`<button class="sBrk" id="scBs">🍚 พักทานข้าว (${BRK()} นาที)</button>`:''}${n.act==='out'&&n.bs&&n.be?`<p class="center note" style="margin:0">พักแล้ว ${hm(n.bs)}–${hm(n.be)}</p>`:''}
   <p class="note" id="scMsg" style="margin:0;color:var(--red)"></p>
   <div class="row"><button id="scHist" style="flex:1">ของฉัน</button><button id="scNot" style="flex:1">ไม่ใช่ฉัน</button></div>`);
   if($('scBs'))$('scBs').onclick=async()=>{$('scBs').disabled=true;try{const r=await call({op:'self',b:SC.b,t:SC.t,emp:me.emp,act:'bs'});brkSave({emp:me.emp,nick:me.nick,bs:r.bs});brkScreen({emp:me.emp,nick:me.nick,bs:r.bs,canEnd:true})}catch(e){if(e.code)return scErr(e);$('scMsg').textContent=e.message;$('scBs').disabled=false}};
   $('scHist').onclick=()=>scHist(j);
   $('scNot').onclick=()=>{setMe(null);SC.type='ประจำ';scReg(j)};
-  if($('scGo'))$('scGo').onclick=async()=>{$('scGo').disabled=true;try{const r=await call({op:'self',b:SC.b,t:SC.t,emp:me.emp});scDone(r)}catch(e){if(e.code)return scErr(e);$('scMsg').textContent=e.message;$('scGo').disabled=false}};
+  const go=(el,act)=>async()=>{el.disabled=true;try{const r=await call({op:'self',b:SC.b,t:SC.t,emp:me.emp,...(act?{act}:{})});scDone(r)}catch(e){if(e.code)return scErr(e);$('scMsg').textContent=e.message;el.disabled=false}};
+  if($('scGo'))$('scGo').onclick=go($('scGo'));
+  if($('scNew'))$('scNew').onclick=go($('scNew'),'in');
 }
 function scDone(r,isNew){
   if(r.act==='out')brkSave(null);
