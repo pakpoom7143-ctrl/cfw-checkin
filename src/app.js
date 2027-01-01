@@ -131,12 +131,7 @@ function geoNote(){const b=curBranch();$('geoNote').textContent=b&&b.geo?'สา
 /* ---------- check in / out ---------- */
 function decide(id,now){
   const b=S.branch,t=key(new Date(now)),y=addDays(t,-1),L=LEN();
-  const th=startOf(codeOf(b,id,t)),tst=th==null?null:shiftStart(t,th);
-  for(const k of [t,y]){const r=rows(b,k)[id];if(r&&r.in&&!r.out){const h=startOf(codeOf(b,id,k));const en=h==null?r.in+L*36e5:shiftStart(k,h)+L*36e5;if(now<en+3*36e5&&(k===t||tst==null||now<tst-2*36e5))return{act:'out',k,h}}}
-  for(const k of [t,y]){const h=startOf(codeOf(b,id,k));if(h==null)continue;const st=shiftStart(k,h);if(now>=st-4*36e5&&now<=st+L*36e5){const r=rows(b,k)[id];if(r&&r.in&&r.out)return{act:'done',k,h,r};return{act:'in',k,h}}}
-  // ไม่มีกะในตาราง (รายวัน): ลงครบแล้ว และยังไม่พ้นช่วงกะของรอบนั้น = จบแล้ว ไม่ให้เปิดรอบใหม่
-  for(const k of [t,y]){const r=rows(b,k)[id];if(r&&r.in&&r.out&&startOf(codeOf(b,id,k))==null&&(k===t||(tst==null&&now<=r.in+L*36e5)))return{act:'done',k,h:null,r}}
-  return{act:'in',k:t,h:null};
+  return punchState({now,len:L,t,y,code:k=>codeOf(b,id,k),hr:startOf,row:k=>rows(b,k)[id],start:shiftStart});
 }
 const grpAt=(r,t)=>gName(GROUPS().some(g=>g.id===(r||{}).grp)?r.grp:groupOf(new Date((r&&r.in)||t).getHours()));
 function pick(id){
@@ -145,6 +140,7 @@ function pick(id){
   const sh=d.h==null?(day1?'พนักงานรายวัน · '+grpAt(rows(b,d.k)[id],now)+' (ตามเวลาเข้างาน)':'ไม่มีกะในตารางวันนี้'):'กะ '+pad(d.h)+':00–'+pad((d.h+L)%24)+':00'+(d.k!==key(new Date(now))?' (กะของเมื่อวาน)':'');
   let body=`${day1&&d.h==null?'':'<button class="kMonB" id="bMon">📅 ดูตารางกะทั้งเดือน</button>'}<p class="hint">${esc(s.pos)} · ${esc(s.id)}</p><h2 class="who">${esc(s.nick)} <span style="font-size:.5em;font-weight:400">${esc(s.name)}</span></h2><p>${esc(sh)}</p>`;
   if(d.act==='done')body+=`<div class="res info">ลงเวลาครบแล้ว เข้า ${hm(d.r.in)} ออก ${hm(d.r.out)}</div><button id="bCancel">ปิด</button>`;
+  else if(d.act==='late')body+=`<div class="res late">${esc(lateMsg(hm(d.r.in),hm(d.until)))}</div><button id="bCancel">ปิด</button>`;
   else{const rr=d.act==='out'?(rows(b,d.k)[id]||{}):{},onB=rr.bs&&!rr.be;
     if(onB)body+=kBrkRing(rr.bs)+`<button class="big brk" id="bBrk" data-a="be">กลับจากพัก ${hm(now)}</button>`;
     body+=`<button class="big ${d.act==='out'?'out':''}${onB?' small':''}" id="bAct">${d.act==='in'?'เข้างาน':'ออกงาน'} ${hm(now)}</button>`;
@@ -158,7 +154,7 @@ function pick(id){
     const msg=a==='bs'?'เริ่มพัก '+hm(res.t)+' · กลับก่อน '+hm(res.t+BRK()*6e4):'กลับจากพัก '+hm(res.t);
     showPick(`<h2 class="who">${esc(s.nick)}</h2><div class="res ${a==='bs'?'info':'ok'}">${esc(msg)}</div>`);if(a==='bs')kBrkFull(s.nick,res.t,15000);S.recent.unshift({n:s.nick,m:msg});S.recent=S.recent.slice(0,8);renderRecent();refreshDay(b,d.k);clearTimeout(S.clear);if(a!=='bs')S.clear=setTimeout(resetPick,5000)};
   if($('bAct'))$('bAct').onclick=async()=>{
-    const btn=$('bAct');btn.disabled=true;const dd=decide(id,Date.now());let geo=null;
+    const btn=$('bAct');btn.disabled=true;const dd=decide(id,Date.now());if(dd.act!=='in'&&dd.act!=='out')return pick(id);let geo=null;
     const br=curBranch();
     if(br&&br.geo){btn.textContent='กำลังตรวจตำแหน่ง…';try{geo=await getGeo()}catch(e){showPick('<div class="res late">'+esc(e.message)+'</div>');return}}
     let res;try{res=await call({op:'punch',branch:b,k:dd.k,emp:id,act:dd.act,geo})}catch(e){showPick(`<h2 class="who">${esc(s.nick)}</h2><div class="res late">${esc(e.message)}</div>`);refreshDay(b,dd.k);clearTimeout(S.clear);S.clear=setTimeout(resetPick,6000);return}
@@ -316,7 +312,7 @@ function renderReg(){
   const at=t=>t?new Date(t).toLocaleDateString('th-TH',{day:'numeric',month:'short',year:'2-digit'})+' '+hm(t):'-';
   const type=(id,p)=>p.type||(id.startsWith('D-')?'รายวัน':'ประจำ');
   const L=(M,by)=>Object.entries(M||{}).filter(([id,p])=>(!ft||type(id,p)===ft)&&(!q||[id,p.nick,p.name].some(v=>String(v||'').toLowerCase().includes(q)))).sort((x,y)=>(y[1][by]||0)-(x[1][by]||0));
-  const t=key(new Date()),on=id=>[t,addDays(t,-1)].some(k=>{const r=rows(b,k)[id];return r&&r.in&&!r.out&&Date.now()-r.in<12*36e5});
+  const t=key(new Date()),on=id=>[t,addDays(t,-1)].some(k=>{const r=rows(b,k)[id];return r&&r.in&&!r.out&&Date.now()-r.in<OUT_H*36e5});
   const who=(id,p)=>`<td><b>${esc(p.nick||id)}</b> <span class="note">${esc(p.name||'')}</span></td><td>${esc(id)}</td><td>${esc(type(id,p))}</td><td>${esc(p.pos||'-')}</td>`;
   const A=L(S.people[b],'at'),G=L(S.gone[b],'del'),all=Object.keys(S.people[b]||{}).length;
   $('rgSub').textContent=brName(b)+' · '+(A.length===all?all+' คน':'พบ '+A.length+' จาก '+all+' คน');
@@ -813,12 +809,12 @@ function scReady(j){
   const me=j.me,n=j.next,L=n.len||LEN();
   if(n.act==='out'&&n.bs&&!n.be){brkSave({emp:me.emp,nick:me.nick,bs:n.bs});return brkScreen({emp:me.emp,nick:me.nick,bs:n.bs,canEnd:true})}
   {const v=brkGet();if(v&&v.emp===me.emp&&(n.act!=='out'||n.be))brkSave(null)}
-  $('scTitle').textContent=n.act==='out'?'ออกงาน':'เข้างาน';
+  $('scTitle').textContent=n.act==='out'||n.act==='late'?'ออกงาน':'เข้างาน';
   const sh=n.h==null?(me.type==='รายวัน'?'กะตามเวลาที่เข้างาน':'ไม่มีกะในตารางวันนี้'):'กะ '+pad(n.h)+':00–'+pad((n.h+L)%24)+':00';
   const worked=n.act==='out'&&n.in?' · ทำงานมาแล้ว '+hmm(Math.round(workMin({in:n.in,bs:n.bs,be:n.be})))+' ชม.':'';
   scB(`<div><h2 style="font-size:28px">สวัสดี ${esc(me.nick||me.emp)}</h2><p class="note" style="margin:4px 0 0">${esc(me.pos)} · ${esc(me.type)} · ${esc(me.emp)}<br>${esc(sh)}${n.act==='out'?'<br>เข้างาน '+hm(n.in)+esc(worked):''}</p></div>
   <div class="sBig" id="scClock">${hm(Date.now())}</div><p class="center note" style="margin:0">ระบบใช้เวลาจากเซิร์ฟเวอร์</p>
-  ${n.act==='done'?`<div class="res info">วันนี้ลงเวลาครบแล้ว เข้า ${hm(n.in)} ออก ${hm(n.out)}</div>`:`<button class="pri sGo ${n.act==='out'?'out':''}" id="scGo">${n.act==='out'?'ออกงาน':'เข้างาน'}</button>`}
+  ${n.act==='done'?`<div class="res info">วันนี้ลงเวลาครบแล้ว เข้า ${hm(n.in)} ออก ${hm(n.out)}</div>`:n.act==='late'?`<div class="res late">${esc(lateMsg(hm(n.in),hm(n.until)))}</div>`:`<button class="pri sGo ${n.act==='out'?'out':''}" id="scGo">${n.act==='out'?'ออกงาน':'เข้างาน'}</button>`}
   ${n.act==='out'&&!n.bs?`<button class="sBrk" id="scBs">🍚 พักทานข้าว (${BRK()} นาที)</button>`:''}${n.act==='out'&&n.bs&&n.be?`<p class="center note" style="margin:0">พักแล้ว ${hm(n.bs)}–${hm(n.be)}</p>`:''}
   <p class="note" id="scMsg" style="margin:0;color:var(--red)"></p>
   <div class="row"><button id="scHist" style="flex:1">ของฉัน</button><button id="scNot" style="flex:1">ไม่ใช่ฉัน</button></div>`);
